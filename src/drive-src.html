@@ -85,6 +85,9 @@ label.f { display:block; font-family:var(--cond); font-size:13px; letter-spacing
 /*PIXELKIT*/
 </script>
 <script>
+/*SOUND*/
+</script>
+<script>
 (function () {
 'use strict';
 const G = window.GG;
@@ -945,7 +948,7 @@ const SND = (() => {
   return {
     get on() { return on; },
     toggle() { on = !on; try { localStorage.setItem('gg-arcade-sound', on ? '1' : '0'); } catch (e) {} if (on) ctx(); return on; },
-    unlock() { ctx(); },
+    unlock() { ctx(); }, ctx,
     snap() { noise(0.06, 0.12, 900); tone(140, 0.08, 'square', 0.05, 0.6); },
     throw() { noise(0.25, 0.05, 2400, 0, true); },
     catch() { tone(660, 0.07, 'square', 0.07); tone(990, 0.1, 'square', 0.07, 1, 0.07); },
@@ -960,6 +963,11 @@ const SND = (() => {
     bad() { tone(392, 0.14, 'square', 0.06); tone(262, 0.3, 'square', 0.06, 0.9, 0.14); }
   };
 })();
+/* ---------- music: the stadium during play, the band at halftime and at the end ---------- */
+const BAND = GameSound.createSound({ key: 'gg', songs: GameSound.SONGS, fx: {}, musicLevel: 0.6, context: () => SND.ctx() });
+let bandTune = 'stadium';
+function band(n) { bandTune = n || bandTune; BAND.level(bandTune === 'fight' ? 0.38 : 0.6); BAND.music(SND.on ? bandTune : null); }
+band();
 /* ---------- weather on the field ---------- */
 let WX = { k: 'clear' }, WXE = { spd: 1, drop: 0, fum: 0, acc: 1 }, WXP = [];
 function setWeather() {
@@ -1004,7 +1012,7 @@ function useClock(sec) {
 }
 function nextQuarter() { GS.q++; GS.clock = GS.qLen; GS.runCap = 15; if (GS.q === 3) { GS.to = 3; } flash(`Start of the ${QNAME[GS.q - 1].toLowerCase()} quarter`, 1200); }
 function halftime() {
-  GS.q = 3; GS.clock = GS.qLen; GS.to = 3; GS.running = false; P = null; scoreBar();
+  GS.q = 3; GS.clock = GS.qLen; GS.to = 3; GS.running = false; P = null; scoreBar(); band('fight');
   sheet(`<h3>Halftime</h3><p style="font-family:var(--display);font-size:22px;margin:2px 0 8px">${esc(me.abbr)} ${GS.my}, ${esc(op.abbr)} ${GS.them}</p><p>${esc(op.city)} get the ball to start the second half.</p><div class="row"><button class="big" data-act="half2">Start the second half</button></div>`);
 }
 function stopClock() { if (!GS || !GS.running || GS.to <= 0) return; GS.to--; GS.running = false; flash(`Timeout · ${GS.to} left`, 1000); if (P && P.pick) previewOpt(); }
@@ -1044,7 +1052,7 @@ function simOpp(how, spot) {
   return msg;
 }
 function finish(last) {
-  GS.over = true; scoreBar(); P = null; $('#pcard').style.display = 'none';
+  GS.over = true; band('fight'); scoreBar(); P = null; $('#pcard').style.display = 'none';
   const S2 = Object.values(GS.stats);
   const qb = S2.find(s => s.pa), rush = S2.filter(s => s.ra).sort((a, b) => b.ry - a.ry), rec = S2.filter(s => s.rc).sort((a, b) => b.rcy - a.rcy);
   const won = GS.my > GS.them ? 'You win!' : GS.my < GS.them ? 'You lose' : 'Tie game';
@@ -1086,7 +1094,7 @@ function btns() {
 }
 function sndIcon() { const b = document.getElementById('sndb'); if (b) b.textContent = SND.on ? '\u{1F50A}' : '\u{1F507}'; }
 document.addEventListener('click', e => {
-  if (e.target.id === 'sndb') { SND.toggle(); sndIcon(); return; }
+  if (e.target.id === 'sndb') { SND.toggle(); sndIcon(); band(); return; }
   SND.unlock();
   const pl = e.target.closest('[data-play]');
   if (pl) { const p = PLAYS.find(x => x.id === pl.dataset.play); GS.opts = [{ p, s: 1 }]; GS.oi = 0; previewOpt(); snapPlay(); return; }
@@ -1095,7 +1103,7 @@ document.addEventListener('click', e => {
   if (k === 'scr') scramble();
   else if (k === 'snap') snapPlay();
   else if (k === 'stopclock') stopClock();
-  else if (k === 'half2') { sheet(''); const msg = simOpp('half', 25); scoreBar(); if (GS.cut) { GS.cut = null; return finish(msg); } playOpp(msg, () => sheet(`<h3>${esc(op.city)} had the ball</h3><p>${msg}</p><div class="row"><button class="big" data-act="next">Take the field</button></div>`)); }
+  else if (k === 'half2') { band('stadium'); sheet(''); const msg = simOpp('half', 25); scoreBar(); if (GS.cut) { GS.cut = null; return finish(msg); } playOpp(msg, () => sheet(`<h3>${esc(op.city)} had the ball</h3><p>${msg}</p><div class="row"><button class="big" data-act="next">Take the field</button></div>`)); }
   else if (k === 'hand') handOff();
   else if (k === 'chg') { GS.oi = (GS.oi + 1) % GS.opts.length; previewOpt(); }
   else if (k === 'fair') fairCatch();

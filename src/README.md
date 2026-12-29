@@ -3,6 +3,7 @@
 The game at the top of this repo (index.html, drive.html) is built from these files.
 
 - `engine.js`: the simulation (league, players, draft, contracts, games, career mode)
+- `sound.js`: music and sound effects (tunes are written as text), used by both pages
 - `help.js`, `ui.js`: the screens and the in-game manual
 - `shell.html`: page layout and styles
 - `drive-src.html`: the Play the Game screen (`/*ENGINE*/` is replaced with engine.js)

@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 const G = window.GG;
-const APP_VERSION = '2026-11-24r';
+const APP_VERSION = '2026-12-29a';
 let SLOT = (() => { try { return localStorage.getItem('gg-slot') === 'career' ? 'career' : 'league'; } catch (e) { return 'league'; } })();
 let L = null;                       // league
 let IM = { rosters: {}, drafts: {} }; // imported PFR data
@@ -140,7 +140,44 @@ function phaseLabel() {
     default: return `${L.year + 1} Offseason`;
   }
 }
+
+/* ---------- music and sound effects (the tunes are in the sound section; everything is made live, no audio files) ---------- */
+const SOUND = window.GameSound ? GameSound.createSound({ key: 'gg', songs: GameSound.SONGS, fx: GameSound.FX, musicLevel: 0.42 }) : { music() {}, sfx() {}, toggle() {}, on: {} };
+let sndPrev = null, sndDone = false, sndArcade = false;
+const fxPlay = (n, a) => { sndDone = true; SOUND.sfx(n, a); };
+const sndTeam = () => L ? (L.career ? (G.careerP(L) || { team: -9 }).team : L.user) : -9;
+// Which music fits the time of year
+function playMusic() {
+  if (sndArcade) return;
+  const mine = sndTeam(), c = L && L.champs && L.champs[0];
+  SOUND.music(!L ? ['fight', 'office'] : L.fired ? 'summer' : L.phase === 'playoffs' ? 'playoffs' : ['draft', 'expansion', 'dispersal'].includes(L.phase) ? 'draft'
+    : L.phase === 'season-over' && c && c.y === L.year && c.champ === mine ? 'fight' : ['season-over', 'offseason'].includes(L.phase) ? 'summer' : L.phase === 'regular' ? ['office', 'fight'] : 'office');
+}
+// Wins and losses so far this season, playoffs included
+function sndRecord() {
+  const id = sndTeam(), t = L.teams[id]; let w = 0, l = 0; if (t) { w = t.w || 0; l = t.l || 0; }
+  if (L.playoffs) for (const r of L.playoffs.rounds) for (const g of r.games || []) { const h = g.h === id; if (!h && g.a !== id) continue; const d = h ? g.hs - g.as : g.as - g.hs; if (d > 0) w++; else if (d < 0) l++; }
+  const c = L.champs && L.champs[0];
+  return { L, id, y: L.year, w, l, ph: L.phase, at: L.phase === 'regular' ? L.week : (L.playoffs && L.phase === 'playoffs' ? w + l + L.playoffs.rounds.length : 0), title: !!(c && c.y === L.year && c.champ === id) };
+}
+// Called every time the screen redraws: play the sound for whatever just happened
+function soundCheck() {
+  playMusic();
+  const now = L ? sndRecord() : null, was = sndPrev, m = ui.msg || ''; sndPrev = now;
+  if (now && was && now.L === was.L && now.id === was.id && now.y === was.y) {
+    const dw = now.w - was.w, dl = now.l - was.l;
+    if (now.title && !was.title) return fxPlay('title');
+    if (dw > 0 || dl > 0) return fxPlay(dw > dl ? 'win' : dw < dl ? 'lose' : 'week');
+    if (now.ph === was.ph && now.at !== was.at) return fxPlay('week');
+  }
+  if (/^(Signed|Re-signed|Extension signed|New deal signed|Offer matched|His team did not match|Hired|Franchise tag applied|Option picked up|Fifth-year option picked up)/.test(m)) return fxPlay('sign');
+  if (/^Trade accepted|accepted the trade\.|^It's done:|^Traded\./.test(m)) return fxPlay('trade');
+  if (/released|waiver|^Released|^Coach fired|^Bought out/i.test(m)) return fxPlay('release');
+}
+const soundCard = () => `<section class="card"><h3>Sound</h3><div class="seg">${[['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="${SOUND.on[k] ? 'on' : ''}" data-act="sound" data-id="${k}" aria-pressed="${!!SOUND.on[k]}">${n} ${SOUND.on[k] ? 'on' : 'off'}</button>`).join('')}</div></section>`;
+
 function render() {
+  soundCheck();
   const t = L ? me() : null, cp = L && L.career ? G.careerP(L) : null;
   if (L && L.career) {
     $('#top').innerHTML = `<div class="top-inner">
@@ -1282,7 +1319,7 @@ function vCoach() {
 function vData() {
   const top = modeSeg() + (L && L.exCareer ? `<section class="card"><h3>Back to playing</h3><p class="small">This league started as a player career. Leave the front office and start a new player in the next draft.</p><div class="row">${confirmBtn('cAgain', 'New player, this league')}</div></section>` : '');
   const teamsOpt = G.TEAMS_1970.map(t => `<option value="${t[0]}"${ui.impTeam === t[0] ? ' selected' : ''}>${esc(t[2] + ' ' + t[3])} (${t[0]})</option>`).join('');
-  let h = top + `<section class="card"><h3>Import from Pro-Football-Reference</h3>
+  let h = top + soundCard() + `<section class="card"><h3>Import from Pro-Football-Reference</h3>
     <p class="small">On the PFR page, open Share &amp; Export → Get table as CSV, copy the text, and paste it here. Rosters only matter when you start a new league. Draft classes can be added any time before that year's draft.</p>
     <div class="seg"><button class="${ui.impKind === 'roster' ? 'on' : ''}" data-act="impKind" data-id="roster">1970 team roster</button><button class="${ui.impKind === 'draft' ? 'on' : ''}" data-act="impKind" data-id="draft">Draft class</button></div>
     ${ui.impKind === 'roster' ? `<label class="fld">Team<select id="impTeam">${teamsOpt}</select></label>` : `<label class="fld">Draft year (add an s for a supplemental draft, like 1984s)<input id="impYear" type="text" inputmode="text" value="${ui.impYear}"></label>`}
@@ -1900,7 +1937,13 @@ function act(a, el) {
   save(); render();
 }
 
-document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) act(el.dataset.act, el); });
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
+  const a = el.dataset.act;
+  if (a === 'sound') { SOUND.toggle(el.dataset.id); if (el.dataset.id === 'fx') SOUND.sfx('sign'); el.closest('.card').outerHTML = soundCard(); return; }
+  sndDone = false; const drafting = a === 'draftPick' && L && L.phase === 'draft'; act(a, el);
+  if (!sndDone) SOUND.sfx(drafting ? 'pick' : 'tap');
+});
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'cYear') { ui.cYear = +t.value; render(); return; }

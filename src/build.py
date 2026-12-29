@@ -1,6 +1,6 @@
 import json, shutil, os
-shell=open('shell.html').read(); eng=open('engine.js').read(); ui=open('help.js').read()+'\n'+open('ui.js').read()
-scripts=f"<script>\n{eng}\n</script>\n<script>\n{ui}\n</script>\n"
+shell=open('shell.html').read(); eng=open('engine.js').read(); snd=open('sound.js').read(); ui=open('help.js').read()+'\n'+open('ui.js').read()
+scripts=f"<script>\n{eng}\n</script>\n<script>\n{snd}\n</script>\n<script>\n{ui}\n</script>\n"
 open('dist/artifact.html','w').write(shell+scripts)
 head_extra='''<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -23,5 +23,5 @@ json.dump({"name":"Gridiron GM","short_name":"Gridiron GM","start_url":"./","sco
 shutil.copy('sw.js','dist/gridiron-gm/sw.js')
 if os.path.exists('rosters.json'): shutil.copy('rosters.json', 'dist/gridiron-gm/rosters.json')
 if os.path.exists('drive-src.html'):
-    d=open('drive-src.html').read().replace('/*ENGINE*/', eng).replace('/*PIXELKIT*/', open('pixel-arcade-kit.js').read())
+    d=open('drive-src.html').read().replace('/*ENGINE*/', eng).replace('/*PIXELKIT*/', open('pixel-arcade-kit.js').read()).replace('/*SOUND*/', snd)
     open('dist/gridiron-gm/drive.html','w').write(d); open('dist/drive.html','w').write(d)
