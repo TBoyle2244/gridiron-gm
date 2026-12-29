@@ -215,7 +215,7 @@ const HELP = [
 <li><b>You play offense.</b> The other team's drives are simulated against your defense between yours.</li>
 <li><b>Kickoffs and punts.</b> You return them: your returner settles under the ball, then you run it like any carry. While the ball is in the air you can call a fair catch on a punt, or take a knee on a kickoff deep in the end zone (touchback).</li>
 <li><b>Kicking.</b> Field goals and extra points use a kick meter: tap Kick when the ball marker is between the uprights. The uprights are wider for a better kicker and a shorter kick, and the marker moves faster on long ones. Your punts show the distance and the return.</li>
-<li><b>Sound.</b> The crowd and the drumline play during the game, and the band plays at halftime and after the final whistle. The speaker button turns all of it off; the Music button on the Data tab turns off just the music and the crowd.</li>
+<li><b>Sound.</b> The crowd and the drumline play during the game, and the band plays at halftime and after the final whistle. The <b>Music</b> button at the top right turns off the drumline and the band. The <b>Effects</b> button turns off the crowd, the whistles and the hits. They are the same two settings as in the front office.</li>
 <li><b>Quick calls.</b> "Again" repeats your last play.</li>
 <li><b>Calling plays:</b> pick from six plays: quick slants, curl/flat, four verticals, a play-action shot, an inside run and an outside run. Your offensive scheme decides your personnel (how many backs, tight ends and receivers line up).</li>
 <li><b>Landscape:</b> the game plays sideways, with your offense driving left to right. Turn your phone sideways (and turn off rotation lock).</li>
@@ -286,7 +286,7 @@ const HELP = [
 { id: 'data', title: 'Data tab: saving, backups and updates', tab: 'data', body: `
 <ul>
 <li><b>Saving is automatic</b> and stays on this device. If a save ever fails, a red warning appears on every screen. Download a backup right away.</li>
-<li><b>Sound.</b> Music changes with the time of year: a 1970s groove in the front office, a marching band during the season, the playoffs, draft night and a slower tune for the summer. You also hear wins, losses, signings, trades, cuts and a title. Turn <b>Music</b> and <b>Sound effects</b> on or off separately at the top of the Data tab. Sound starts after your first tap, and the iPhone's silent switch mutes it.</li>
+<li><b>Sound.</b> Music changes with the time of year: a 1970s groove in the front office, a marching band during the season, the playoffs, draft night and a slower tune for the summer. You also hear wins, losses, signings, trades, cuts and a title. Turn <b>Music</b> and <b>Sound effects</b> on or off separately with the speaker button at the top of the screen, or on the Data tab. The same two settings work in Play the Game. Sound starts after your first tap, and the iPhone's silent switch mutes it.</li>
 <li><b>Backups:</b> Download backup saves your league as a file, and Restore loads one. Use it to move a league to another device or keep a safe copy. <b>Deleting the game's Home Screen icon deletes its saved data</b>, so back up first.</li>
 <li><b>Updates</b> arrive by themselves when you open the game online. If you don't see a new version, close the game fully and reopen it. The version is at the bottom of the Data tab.</li>
 <li><b>Offline:</b> after one visit online, everything works offline.</li>

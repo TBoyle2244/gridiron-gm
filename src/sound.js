@@ -101,19 +101,28 @@ function makeBand(ctx, out) {
 
 // Start every note of a song that falls between two times (in seconds from the song's start)
 const cache = new WeakMap();
-function schedule(band, song, t0, from, to) {
+function schedule(band, song, t0, from, to, ambient) {
   if (!cache.has(song)) cache.set(song, song.tracks.map(t => ({ ...t, ...parse(t.play) })));
   const beat = 60 / song.bpm, total = songBeats(song);
   for (const tr of cache.get(song)) for (let rep = 0; rep * tr.beats < total - 0.001; rep++) for (const n of tr.notes) {
     const at = (rep * tr.beats + n.at) * beat;
     if (at <= from || at > to) continue;
-    for (const p of n.notes) (typeof p === 'number' ? band.play[tr.inst] : band.play[p])(t0 + at, typeof p === 'number' ? p + (tr.shift || 0) : 0, n.beats * beat, tr.vol);
+    const b = tr.amb && ambient ? ambient : band; // crowd noise has its own player: it follows Sound effects, not Music
+    for (const p of n.notes) (typeof p === 'number' ? b.play[tr.inst] : b.play[p])(t0 + at, typeof p === 'number' ? p + (tr.shift || 0) : 0, n.beats * beat, tr.vol);
   }
+}
+
+// The arcade game used to have its own on/off switch. Someone who muted it stays muted.
+function carryOldMute(key = 'gg') {
+  try {
+    if (localStorage.getItem(`${key}-arcade-sound`) === '0') { localStorage.setItem(`${key}-music`, '0'); localStorage.setItem(`${key}-fx`, '0'); }
+    localStorage.removeItem(`${key}-arcade-sound`);
+  } catch { /* private mode */ }
 }
 
 // The game's sound system. songs = { name: song }, fx = { name: (band, time, arg) => {} }
 function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null }) {
-  let ctx = null, band, tunes, musicBus, fxBus, list = null, idx = 0, cur = null, timer = null;
+  let ctx = null, band, tunes, musicBus, fxBus, limit, ambBus = null, amb = null, list = null, idx = 0, cur = null, timer = null;
   const last = {};
   const read = k => { try { return localStorage.getItem(`${key}-${k}`) !== '0'; } catch { return true; } };
   const write = (k, on) => { try { localStorage.setItem(`${key}-${k}`, on ? '1' : '0'); } catch { /* private mode */ } };
@@ -123,19 +132,23 @@ function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null
     if (ctx) { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = context ? context() : new AC(); if (!ctx) return; // a game that already has sound shares one player
-    const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 10;
+    limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 10;
     const out = ctx.createGain(); out.gain.value = 0.7; limit.connect(out); out.connect(ctx.destination); // browsers turn limited sound back up; this keeps it from clipping
     musicBus = ctx.createGain(); musicBus.gain.value = on.music ? musicLevel : 0; musicBus.connect(limit);
     fxBus = ctx.createGain(); fxBus.gain.value = on.fx ? 0.9 : 0; fxBus.connect(limit);
     tunes = makeBand(ctx, musicBus); band = makeBand(ctx, fxBus);
     timer = setInterval(tick, 120);
   }
+  // Does any of these tunes carry crowd noise?
+  const hasCrowd = names => !!names && names.some(n => songs[n] && songs[n].tracks.some(t => t.amb));
   function tick() {
-    if (!list || !on.music || ctx.state !== 'running' || document.hidden) return;
+    // A tune with a crowd keeps time even with Music off, so the two switches can change at any moment
+    if (!list || (!on.music && !hasCrowd(list)) || ctx.state !== 'running' || document.hidden) return;
     const now = ctx.currentTime;
     if (!cur) cur = { song: songs[list[idx % list.length]], t0: now + 0.3, done: -1 };
     const len = songBeats(cur.song) * 60 / cur.song.bpm, to = now + 0.5 - cur.t0;
-    if (to > cur.done) { schedule(tunes, cur.song, cur.t0, cur.done, to); cur.done = to; }
+    if (!ambBus && hasCrowd(list)) { ambBus = ctx.createGain(); ambBus.gain.value = on.fx ? musicLevel : 0; ambBus.connect(limit); amb = makeBand(ctx, ambBus); }
+    if (to > cur.done) { schedule(tunes, cur.song, cur.t0, Math.max(cur.done, now - cur.t0 - 0.05), to, amb); cur.done = to; }
     if (now > cur.t0 + len + (cur.song.gap ?? gap) - 0.3) { idx++; cur = null; }
   }
   // Which tunes to loop through. Asking for the same ones again changes nothing.
@@ -143,27 +156,46 @@ function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null
     const next = names ? [].concat(names) : null;
     if (String(next) === String(list)) return;
     list = next; idx = 0; cur = null;
+    if (ambBus) { const old = ambBus; ambBus = amb = null; old.gain.setTargetAtTime(0, ctx.currentTime, 0.1); setTimeout(() => old.disconnect(), 600); } // never two crowds
     if (ctx) { const g = musicBus.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.setValueAtTime(0, t + 0.55); g.linearRampToValueAtTime(on.music ? musicLevel : 0, t + 0.9); }
   }
   // Turn the music down (or back up) smoothly, for example while people are talking
-  function level(v) { if (v === musicLevel) return; musicLevel = v; if (ctx && on.music) { const g = musicBus.gain; g.cancelScheduledValues(ctx.currentTime); g.setTargetAtTime(v, ctx.currentTime, 0.25); } }
+  function ramp(bus, v, tc) { if (!bus) return; bus.gain.cancelScheduledValues(ctx.currentTime); bus.gain.setTargetAtTime(v, ctx.currentTime, tc); }
+  function level(v) { if (v === musicLevel) return; musicLevel = v; if (ctx) { if (on.music) ramp(musicBus, v, 0.25); if (on.fx) ramp(ambBus, v, 0.25); } }
+  // Dip the music for a moment so a big effect can be heard
+  function duck(dur) { if (!ctx || !on.music) return; const now = ctx.currentTime, g = musicBus.gain; g.cancelScheduledValues(now); g.setTargetAtTime(musicLevel * 0.15, now, 0.08); g.setTargetAtTime(musicLevel, now + dur, 0.5); }
+  // The same effect again and again sounds mechanical: nudge its pitch and level a touch (never louder)
+  function varied(k) {
+    const p = 0.97 + Math.random() * 0.06, v = 0.88 + Math.random() * 0.12;
+    return { ...k,
+      noise: (t, d, vol, f, type, o) => k.noise(t, d, vol * v, f * p, type, o && o.f2 ? { ...o, f2: o.f2 * p } : o),
+      slide: (t, f, f2, d, vol, type, room) => k.slide(t, f * p, f2 * p, d, vol * v, type, room) };
+  }
   function sfx(name, arg) {
     if (!ctx || !on.fx || ctx.state !== 'running' || !fx[name]) return;
-    const now = ctx.currentTime; if (now - (last[name] ?? -1) < 0.05) return; last[name] = now;
-    const dur = fx[name](band, now + 0.01, arg);
+    const now = ctx.currentTime, since = now - (last[name] ?? -9); if (since < 0.05) return; last[name] = now;
+    const dur = fx[name](since < 1 ? varied(band) : band, now + 0.01, arg);
     // Long effects push the music down so both don't fight
-    if (dur > 1 && on.music) { const g = musicBus.gain; g.cancelScheduledValues(now); g.setTargetAtTime(musicLevel * 0.15, now, 0.08); g.setTargetAtTime(musicLevel, now + dur, 0.5); }
+    if (dur > 1) duck(dur);
+  }
+  function apply(which) {
+    if (!ctx) return;
+    if (which === 'music') ramp(musicBus, on.music ? musicLevel : 0, 0.05);
+    else { ramp(fxBus, on.fx ? 0.9 : 0, 0.05); ramp(ambBus, on.fx ? musicLevel : 0, 0.05); }
+    if (which === 'music' && !hasCrowd(list)) cur = null;
   }
   function toggle(which) {
-    on[which] = !on[which]; write(which, on[which]);
-    if (ctx) { const g = (which === 'music' ? musicBus : fxBus).gain; g.cancelScheduledValues(0); g.setTargetAtTime(on[which] ? (which === 'music' ? musicLevel : 0.9) : 0, ctx.currentTime, 0.05); }
-    if (which === 'music') cur = null;
+    on[which] = !on[which]; write(which, on[which]); apply(which);
     return on[which];
   }
+  // Pick up a switch changed on the other page of the game
+  function sync() { for (const k of ['music', 'fx']) { const v = read(k); if (v !== on[k]) { on[k] = v; apply(k); } } }
+  // Where a game's own effects plug in, so they go through the same switch and limiter
+  function input() { if (!ctx) init(); return fxBus || null; }
   // Browsers only allow sound after a tap, and phones pause it when you leave the page
   for (const e of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(e, init, true);
-  document.addEventListener('visibilitychange', () => { if (!ctx || context) return; if (document.hidden) ctx.suspend(); else ctx.resume().catch(() => {}); });
-  return { music, sfx, toggle, level, on, get state() { return ctx ? ctx.state : 'off'; }, get playing() { return list && cur ? list[idx % list.length] : null; } };
+  document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else ctx.resume().catch(() => {}); });
+  return { music, sfx, toggle, level, duck, sync, input, on, get state() { return ctx ? ctx.state : 'off'; }, get playing() { return list && cur ? list[idx % list.length] : null; } };
 }
 
 // Gridiron GM's music and sound effects. Every tune is original.
@@ -207,7 +239,7 @@ const SONGS = {
     { inst: 'bass', vol: 0.26, play: vamp(SUMMER, 'R:3 F:1') }, { inst: 'brush', vol: 0.14, play: '-:1 brush:1' }] },
   // In the stadium, while you play: the crowd, with the drumline now and then
   stadium: { bpm: 112, gap: 0, tracks: [
-    { inst: 'crowd', vol: 0.09, play: 'crowd:8' },
+    { inst: 'crowd', vol: 0.09, play: 'crowd:8', amb: true },
     { inst: 'snare', vol: 0.07, play: '-:32 ' + Array(4).fill(DRUMLINE).join(' ') + ' -:48' },
     { inst: 'kick', vol: 0.18, play: '-:32 ' + Array(4).fill('kick:1 kick:1 kick:.5 kick:.5 kick:1').join(' ') + ' -:48' },
     { inst: 'brass', vol: 0.09, play: '-:64 a#4:.5 d5:.5 f5:1 d5:.5 f5:1.5 | a#4:.5 d5:.5 f5:1 g5:1 f5:1 | -:24' }] },
@@ -231,5 +263,5 @@ const FX = {
   kickoff: (k, t) => { k.slide(t, 2700, 2750, 0.4, 0.12); crowd(k, t + 0.2, 0.6, 2); return 2.1; },
 };
 
-return { createSound, songBeats, SONGS, FX };
+return { createSound, carryOldMute, songBeats, parse, SONGS, FX };
 })();

@@ -231,6 +231,8 @@ input[type=range] { width: 100%; accent-color: var(--field); }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 .scheme.on{border-color:var(--accent,#c9a227);box-shadow:inset 3px 0 0 var(--accent,#c9a227)}.fit{font-weight:700;font-variant-numeric:tabular-nums;min-width:2.6em;display:inline-block;text-align:center}
 .top-inner{position:relative}.helpbtn{margin-left:auto;align-self:center;width:38px;height:38px;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:transparent;color:#fff;font:700 18px/1 inherit;cursor:pointer;flex:none}.helpbtn.on{background:rgba(255,255,255,.18)}
+.top-txt{min-width:0}.sndbtn{margin-left:auto;align-self:center;flex:none;width:40px;height:40px;padding:0;border-radius:50%;border:2px solid rgba(255,255,255,.8);background:transparent;font-size:17px;line-height:1}.sndbtn.on{background:rgba(255,255,255,.18)}.sndbtn+.helpbtn{margin-left:-4px}
+.sndpanel{position:absolute;top:calc(100% - 4px);right:max(12px,env(safe-area-inset-right,0px));width:min(300px,calc(100% - 24px));color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.35);border-radius:12px;z-index:8}.sndpanel .card{margin:0}
 details.help summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between}details.help summary::-webkit-details-marker{display:none}details.help summary h3{margin:0}details.help summary::after{content:'+';font-size:22px;opacity:.6}details.help[open] summary::after{content:'−'}
 .helpbody{margin-top:10px;line-height:1.5}.helpbody li{margin:6px 0}.helpbody a{color:var(--accent,#c9a227);text-decoration:underline;cursor:pointer}
 .fitrow{display:flex;gap:12px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line,rgba(0,0,0,.08))}.fitg{font-weight:800;min-width:2.4em;text-align:center;font-size:18px}.fitbig{font-weight:800;font-size:22px}
@@ -5186,19 +5188,28 @@ function makeBand(ctx, out) {
 
 // Start every note of a song that falls between two times (in seconds from the song's start)
 const cache = new WeakMap();
-function schedule(band, song, t0, from, to) {
+function schedule(band, song, t0, from, to, ambient) {
   if (!cache.has(song)) cache.set(song, song.tracks.map(t => ({ ...t, ...parse(t.play) })));
   const beat = 60 / song.bpm, total = songBeats(song);
   for (const tr of cache.get(song)) for (let rep = 0; rep * tr.beats < total - 0.001; rep++) for (const n of tr.notes) {
     const at = (rep * tr.beats + n.at) * beat;
     if (at <= from || at > to) continue;
-    for (const p of n.notes) (typeof p === 'number' ? band.play[tr.inst] : band.play[p])(t0 + at, typeof p === 'number' ? p + (tr.shift || 0) : 0, n.beats * beat, tr.vol);
+    const b = tr.amb && ambient ? ambient : band; // crowd noise has its own player: it follows Sound effects, not Music
+    for (const p of n.notes) (typeof p === 'number' ? b.play[tr.inst] : b.play[p])(t0 + at, typeof p === 'number' ? p + (tr.shift || 0) : 0, n.beats * beat, tr.vol);
   }
+}
+
+// The arcade game used to have its own on/off switch. Someone who muted it stays muted.
+function carryOldMute(key = 'gg') {
+  try {
+    if (localStorage.getItem(`${key}-arcade-sound`) === '0') { localStorage.setItem(`${key}-music`, '0'); localStorage.setItem(`${key}-fx`, '0'); }
+    localStorage.removeItem(`${key}-arcade-sound`);
+  } catch { /* private mode */ }
 }
 
 // The game's sound system. songs = { name: song }, fx = { name: (band, time, arg) => {} }
 function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null }) {
-  let ctx = null, band, tunes, musicBus, fxBus, list = null, idx = 0, cur = null, timer = null;
+  let ctx = null, band, tunes, musicBus, fxBus, limit, ambBus = null, amb = null, list = null, idx = 0, cur = null, timer = null;
   const last = {};
   const read = k => { try { return localStorage.getItem(`${key}-${k}`) !== '0'; } catch { return true; } };
   const write = (k, on) => { try { localStorage.setItem(`${key}-${k}`, on ? '1' : '0'); } catch { /* private mode */ } };
@@ -5208,19 +5219,23 @@ function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null
     if (ctx) { if (ctx.state !== 'running' && !document.hidden) ctx.resume().catch(() => {}); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = context ? context() : new AC(); if (!ctx) return; // a game that already has sound shares one player
-    const limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 10;
+    limit = ctx.createDynamicsCompressor(); limit.threshold.value = -9; limit.ratio.value = 10;
     const out = ctx.createGain(); out.gain.value = 0.7; limit.connect(out); out.connect(ctx.destination); // browsers turn limited sound back up; this keeps it from clipping
     musicBus = ctx.createGain(); musicBus.gain.value = on.music ? musicLevel : 0; musicBus.connect(limit);
     fxBus = ctx.createGain(); fxBus.gain.value = on.fx ? 0.9 : 0; fxBus.connect(limit);
     tunes = makeBand(ctx, musicBus); band = makeBand(ctx, fxBus);
     timer = setInterval(tick, 120);
   }
+  // Does any of these tunes carry crowd noise?
+  const hasCrowd = names => !!names && names.some(n => songs[n] && songs[n].tracks.some(t => t.amb));
   function tick() {
-    if (!list || !on.music || ctx.state !== 'running' || document.hidden) return;
+    // A tune with a crowd keeps time even with Music off, so the two switches can change at any moment
+    if (!list || (!on.music && !hasCrowd(list)) || ctx.state !== 'running' || document.hidden) return;
     const now = ctx.currentTime;
     if (!cur) cur = { song: songs[list[idx % list.length]], t0: now + 0.3, done: -1 };
     const len = songBeats(cur.song) * 60 / cur.song.bpm, to = now + 0.5 - cur.t0;
-    if (to > cur.done) { schedule(tunes, cur.song, cur.t0, cur.done, to); cur.done = to; }
+    if (!ambBus && hasCrowd(list)) { ambBus = ctx.createGain(); ambBus.gain.value = on.fx ? musicLevel : 0; ambBus.connect(limit); amb = makeBand(ctx, ambBus); }
+    if (to > cur.done) { schedule(tunes, cur.song, cur.t0, Math.max(cur.done, now - cur.t0 - 0.05), to, amb); cur.done = to; }
     if (now > cur.t0 + len + (cur.song.gap ?? gap) - 0.3) { idx++; cur = null; }
   }
   // Which tunes to loop through. Asking for the same ones again changes nothing.
@@ -5228,27 +5243,46 @@ function createSound({ key, songs, fx, musicLevel = 0.5, gap = 6, context = null
     const next = names ? [].concat(names) : null;
     if (String(next) === String(list)) return;
     list = next; idx = 0; cur = null;
+    if (ambBus) { const old = ambBus; ambBus = amb = null; old.gain.setTargetAtTime(0, ctx.currentTime, 0.1); setTimeout(() => old.disconnect(), 600); } // never two crowds
     if (ctx) { const g = musicBus.gain, t = ctx.currentTime; g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.setValueAtTime(0, t + 0.55); g.linearRampToValueAtTime(on.music ? musicLevel : 0, t + 0.9); }
   }
   // Turn the music down (or back up) smoothly, for example while people are talking
-  function level(v) { if (v === musicLevel) return; musicLevel = v; if (ctx && on.music) { const g = musicBus.gain; g.cancelScheduledValues(ctx.currentTime); g.setTargetAtTime(v, ctx.currentTime, 0.25); } }
+  function ramp(bus, v, tc) { if (!bus) return; bus.gain.cancelScheduledValues(ctx.currentTime); bus.gain.setTargetAtTime(v, ctx.currentTime, tc); }
+  function level(v) { if (v === musicLevel) return; musicLevel = v; if (ctx) { if (on.music) ramp(musicBus, v, 0.25); if (on.fx) ramp(ambBus, v, 0.25); } }
+  // Dip the music for a moment so a big effect can be heard
+  function duck(dur) { if (!ctx || !on.music) return; const now = ctx.currentTime, g = musicBus.gain; g.cancelScheduledValues(now); g.setTargetAtTime(musicLevel * 0.15, now, 0.08); g.setTargetAtTime(musicLevel, now + dur, 0.5); }
+  // The same effect again and again sounds mechanical: nudge its pitch and level a touch (never louder)
+  function varied(k) {
+    const p = 0.97 + Math.random() * 0.06, v = 0.88 + Math.random() * 0.12;
+    return { ...k,
+      noise: (t, d, vol, f, type, o) => k.noise(t, d, vol * v, f * p, type, o && o.f2 ? { ...o, f2: o.f2 * p } : o),
+      slide: (t, f, f2, d, vol, type, room) => k.slide(t, f * p, f2 * p, d, vol * v, type, room) };
+  }
   function sfx(name, arg) {
     if (!ctx || !on.fx || ctx.state !== 'running' || !fx[name]) return;
-    const now = ctx.currentTime; if (now - (last[name] ?? -1) < 0.05) return; last[name] = now;
-    const dur = fx[name](band, now + 0.01, arg);
+    const now = ctx.currentTime, since = now - (last[name] ?? -9); if (since < 0.05) return; last[name] = now;
+    const dur = fx[name](since < 1 ? varied(band) : band, now + 0.01, arg);
     // Long effects push the music down so both don't fight
-    if (dur > 1 && on.music) { const g = musicBus.gain; g.cancelScheduledValues(now); g.setTargetAtTime(musicLevel * 0.15, now, 0.08); g.setTargetAtTime(musicLevel, now + dur, 0.5); }
+    if (dur > 1) duck(dur);
+  }
+  function apply(which) {
+    if (!ctx) return;
+    if (which === 'music') ramp(musicBus, on.music ? musicLevel : 0, 0.05);
+    else { ramp(fxBus, on.fx ? 0.9 : 0, 0.05); ramp(ambBus, on.fx ? musicLevel : 0, 0.05); }
+    if (which === 'music' && !hasCrowd(list)) cur = null;
   }
   function toggle(which) {
-    on[which] = !on[which]; write(which, on[which]);
-    if (ctx) { const g = (which === 'music' ? musicBus : fxBus).gain; g.cancelScheduledValues(0); g.setTargetAtTime(on[which] ? (which === 'music' ? musicLevel : 0.9) : 0, ctx.currentTime, 0.05); }
-    if (which === 'music') cur = null;
+    on[which] = !on[which]; write(which, on[which]); apply(which);
     return on[which];
   }
+  // Pick up a switch changed on the other page of the game
+  function sync() { for (const k of ['music', 'fx']) { const v = read(k); if (v !== on[k]) { on[k] = v; apply(k); } } }
+  // Where a game's own effects plug in, so they go through the same switch and limiter
+  function input() { if (!ctx) init(); return fxBus || null; }
   // Browsers only allow sound after a tap, and phones pause it when you leave the page
   for (const e of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(e, init, true);
-  document.addEventListener('visibilitychange', () => { if (!ctx || context) return; if (document.hidden) ctx.suspend(); else ctx.resume().catch(() => {}); });
-  return { music, sfx, toggle, level, on, get state() { return ctx ? ctx.state : 'off'; }, get playing() { return list && cur ? list[idx % list.length] : null; } };
+  document.addEventListener('visibilitychange', () => { if (!ctx) return; if (document.hidden) ctx.suspend(); else ctx.resume().catch(() => {}); });
+  return { music, sfx, toggle, level, duck, sync, input, on, get state() { return ctx ? ctx.state : 'off'; }, get playing() { return list && cur ? list[idx % list.length] : null; } };
 }
 
 // Gridiron GM's music and sound effects. Every tune is original.
@@ -5292,7 +5326,7 @@ const SONGS = {
     { inst: 'bass', vol: 0.26, play: vamp(SUMMER, 'R:3 F:1') }, { inst: 'brush', vol: 0.14, play: '-:1 brush:1' }] },
   // In the stadium, while you play: the crowd, with the drumline now and then
   stadium: { bpm: 112, gap: 0, tracks: [
-    { inst: 'crowd', vol: 0.09, play: 'crowd:8' },
+    { inst: 'crowd', vol: 0.09, play: 'crowd:8', amb: true },
     { inst: 'snare', vol: 0.07, play: '-:32 ' + Array(4).fill(DRUMLINE).join(' ') + ' -:48' },
     { inst: 'kick', vol: 0.18, play: '-:32 ' + Array(4).fill('kick:1 kick:1 kick:.5 kick:.5 kick:1').join(' ') + ' -:48' },
     { inst: 'brass', vol: 0.09, play: '-:64 a#4:.5 d5:.5 f5:1 d5:.5 f5:1.5 | a#4:.5 d5:.5 f5:1 g5:1 f5:1 | -:24' }] },
@@ -5316,7 +5350,7 @@ const FX = {
   kickoff: (k, t) => { k.slide(t, 2700, 2750, 0.4, 0.12); crowd(k, t + 0.2, 0.6, 2); return 2.1; },
 };
 
-return { createSound, songBeats, SONGS, FX };
+return { createSound, carryOldMute, songBeats, parse, SONGS, FX };
 })();
 
 </script>
@@ -5538,7 +5572,7 @@ const HELP = [
 <li><b>You play offense.</b> The other team's drives are simulated against your defense between yours.</li>
 <li><b>Kickoffs and punts.</b> You return them: your returner settles under the ball, then you run it like any carry. While the ball is in the air you can call a fair catch on a punt, or take a knee on a kickoff deep in the end zone (touchback).</li>
 <li><b>Kicking.</b> Field goals and extra points use a kick meter: tap Kick when the ball marker is between the uprights. The uprights are wider for a better kicker and a shorter kick, and the marker moves faster on long ones. Your punts show the distance and the return.</li>
-<li><b>Sound.</b> The crowd and the drumline play during the game, and the band plays at halftime and after the final whistle. The speaker button turns all of it off; the Music button on the Data tab turns off just the music and the crowd.</li>
+<li><b>Sound.</b> The crowd and the drumline play during the game, and the band plays at halftime and after the final whistle. The <b>Music</b> button at the top right turns off the drumline and the band. The <b>Effects</b> button turns off the crowd, the whistles and the hits. They are the same two settings as in the front office.</li>
 <li><b>Quick calls.</b> "Again" repeats your last play.</li>
 <li><b>Calling plays:</b> pick from six plays: quick slants, curl/flat, four verticals, a play-action shot, an inside run and an outside run. Your offensive scheme decides your personnel (how many backs, tight ends and receivers line up).</li>
 <li><b>Landscape:</b> the game plays sideways, with your offense driving left to right. Turn your phone sideways (and turn off rotation lock).</li>
@@ -5609,7 +5643,7 @@ const HELP = [
 { id: 'data', title: 'Data tab: saving, backups and updates', tab: 'data', body: `
 <ul>
 <li><b>Saving is automatic</b> and stays on this device. If a save ever fails, a red warning appears on every screen. Download a backup right away.</li>
-<li><b>Sound.</b> Music changes with the time of year: a 1970s groove in the front office, a marching band during the season, the playoffs, draft night and a slower tune for the summer. You also hear wins, losses, signings, trades, cuts and a title. Turn <b>Music</b> and <b>Sound effects</b> on or off separately at the top of the Data tab. Sound starts after your first tap, and the iPhone's silent switch mutes it.</li>
+<li><b>Sound.</b> Music changes with the time of year: a 1970s groove in the front office, a marching band during the season, the playoffs, draft night and a slower tune for the summer. You also hear wins, losses, signings, trades, cuts and a title. Turn <b>Music</b> and <b>Sound effects</b> on or off separately with the speaker button at the top of the screen, or on the Data tab. The same two settings work in Play the Game. Sound starts after your first tap, and the iPhone's silent switch mutes it.</li>
 <li><b>Backups:</b> Download backup saves your league as a file, and Restore loads one. Use it to move a league to another device or keep a safe copy. <b>Deleting the game's Home Screen icon deletes its saved data</b>, so back up first.</li>
 <li><b>Updates</b> arrive by themselves when you open the game online. If you don't see a new version, close the game fully and reopen it. The version is at the bottom of the Data tab.</li>
 <li><b>Offline:</b> after one visit online, everything works offline.</li>
@@ -5634,7 +5668,7 @@ const HELP_FOR_TAB = { home: 'office', roster: 'roster', stats: 'stats', league:
 (function () {
 'use strict';
 const G = window.GG;
-const APP_VERSION = '2026-12-29a';
+const APP_VERSION = '2026-12-29b';
 let SLOT = (() => { try { return localStorage.getItem('gg-slot') === 'career' ? 'career' : 'league'; } catch (e) { return 'league'; } })();
 let L = null;                       // league
 let IM = { rosters: {}, drafts: {} }; // imported PFR data
@@ -5742,6 +5776,10 @@ const tname = t => `${t.city} ${t.name}`;
 function grade(v) { return v >= 85 ? 'g-elite' : v >= 72 ? 'g-good' : v >= 58 ? 'g-avg' : 'g-low'; }
 function rating(v) { return `<span class="rt ${grade(v)}">${Math.round(v)}</span>`; }
 function flash(s) { ui.msg = s; }
+// wraps an action's error: if there is one, the tap sounds like a "no"
+function refused(e) { if (e) ui.cue = 'no'; return e; }
+// for career asks, which answer with a message either way: ok says whether he got what he asked for
+function answer(ok, msg) { refused(!ok); flash(msg); }
 function statLine(p) {
   const h = p.hist[L.year]; if (!h || !h.g) return '';
   const parts = [];
@@ -5796,7 +5834,9 @@ function sndRecord() {
 function soundCheck() {
   playMusic();
   const now = L ? sndRecord() : null, was = sndPrev, m = ui.msg || ''; sndPrev = now;
-  if (now && was && now.L === was.L && now.id === was.id && now.y === was.y) {
+  // a tap that already knows its sound (kickoff, refused, drafted) gets that one and no other
+  const cue = ui.cue; ui.cue = null; if (cue) return fxPlay(cue);
+  if(now && was && now.L === was.L && now.id === was.id && now.y === was.y) {
     const dw = now.w - was.w, dl = now.l - was.l;
     if (now.title && !was.title) return fxPlay('title');
     if (dw > 0 || dl > 0) return fxPlay(dw > dl ? 'win' : dw < dl ? 'lose' : 'week');
@@ -5806,7 +5846,22 @@ function soundCheck() {
   if (/^Trade accepted|accepted the trade\.|^It's done:|^Traded\./.test(m)) return fxPlay('trade');
   if (/released|waiver|^Released|^Coach fired|^Bought out/i.test(m)) return fxPlay('release');
 }
-const soundCard = () => `<section class="card"><h3>Sound</h3><div class="seg">${[['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="${SOUND.on[k] ? 'on' : ''}" data-act="sound" data-id="${k}" aria-pressed="${!!SOUND.on[k]}">${n} ${SOUND.on[k] ? 'on' : 'off'}</button>`).join('')}</div></section>`;
+const soundCard = () => `<section class="card soundcard"><h3>Sound</h3><div class="seg">${[['music', 'Music'], ['fx', 'Sound effects']].map(([k, n]) => `<button class="${SOUND.on[k] ? 'on' : ''}" data-act="sound" data-id="${k}" aria-pressed="${!!SOUND.on[k]}">${n} ${SOUND.on[k] ? 'on' : 'off'}</button>`).join('')}</div></section>`;
+// the speaker button in the green header opens the same two switches
+const sndSpeaker = () => (SOUND.on.music || SOUND.on.fx ? '\u{1F50A}' : '\u{1F507}');
+const sndButton = () => `<button class="sndbtn${ui.sndOpen ? ' on' : ''}" data-act="sndPanel" aria-label="Sound" aria-expanded="${!!ui.sndOpen}">${sndSpeaker()}</button>`;
+const sndPanel = () => ui.sndOpen ? `<div class="sndpanel">${soundCard()}</div>` : '';
+// every copy of the switches shows the same thing
+function paintSound() {
+  document.querySelectorAll('.soundcard').forEach(c => { c.outerHTML = soundCard(); });
+  const b = $('.sndbtn'); if (!b) return;
+  b.outerHTML = sndButton();
+  const p = $('.sndpanel'); if (p) p.remove();
+  $('#top .top-inner').insertAdjacentHTML('beforeend', sndPanel());
+}
+const sndClose = () => { if (ui.sndOpen) { ui.sndOpen = false; paintSound(); } };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') sndClose(); });
+if (window.addEventListener && SOUND.sync) for (const ev of ['pageshow', 'storage']) window.addEventListener(ev, () => { SOUND.sync(); paintSound(); });
 
 function render() {
   soundCheck();
@@ -5815,7 +5870,7 @@ function render() {
     $('#top').innerHTML = `<div class="top-inner">
     ${cp && cp.team >= 0 ? `<button class="crest" data-act="tm" data-id="${cp.team}" aria-label="Team">${esc(L.teams[cp.team].abbr)}</button>` : `<div class="crest">${cp && cp.retiredYear != null ? 'RET' : cp && cp.team === -1 ? 'FA' : 'DFT'}</div>`}
     <div class="top-txt"><div class="top-team">${cp ? esc(cp.name) : 'Player career'}</div><div class="top-sub">${ui.tab === 'help' ? 'How to play' : esc(phaseLabel())}${cp && cp.team >= 0 && L.phase !== 'preseason' && ui.tab !== 'help' ? ' · ' + esc(L.teams[cp.team].abbr) + ' ' + rec(L.teams[cp.team]) : ''}</div></div>
-    <button class="helpbtn${ui.tab === 'help' ? ' on' : ''}" data-act="help" aria-label="Help">${ui.tab === 'help' ? '✕' : '?'}</button></div>`;
+    ${sndButton()}<button class="helpbtn${ui.tab === 'help' ? ' on' : ''}" data-act="help" aria-label="Help">${ui.tab === 'help' ? '✕' : '?'}</button>${sndPanel()}</div>`;
     if (!CTABS.some(x => x[0] === ui.tab) && ui.tab !== 'help' && ui.tab !== 'page') ui.tab = 'home';
     const ready = cp != null;
     $('#tabs').innerHTML = CTABS.map(([k, n]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-id="${k}"${!ready && k !== 'data' && k !== 'home' ? ' disabled' : ''}>${n}</button>`).join('');
@@ -5831,7 +5886,7 @@ function render() {
   $('#top').innerHTML = `<div class="top-inner">
     ${t ? `<button class="crest" data-act="tm" data-id="${t.id}" aria-label="Team history">${esc(t.abbr)}</button>` : '<div class="crest">GM</div>'}
     <div class="top-txt"><div class="top-team">${t ? esc(tname(t)) : 'Gridiron GM'}</div><div class="top-sub">${ui.tab === 'help' ? 'How to play' : esc(phaseLabel())}${t && L.phase !== 'preseason' && ui.tab !== 'help' ? ' · ' + rec(t) : ''}</div></div>
-    <button class="helpbtn${ui.tab === 'help' ? ' on' : ''}" data-act="help" aria-label="Help">${ui.tab === 'help' ? '✕' : '?'}</button></div>`;
+    ${sndButton()}<button class="helpbtn${ui.tab === 'help' ? ' on' : ''}" data-act="help" aria-label="Help">${ui.tab === 'help' ? '✕' : '?'}</button>${sndPanel()}</div>`;
   const nOff = L ? (L.offers || []).filter(o => G.offerValid(L, o)).length : 0;
   $('#tabs').innerHTML = TABS.map(([k, n]) => `<button class="tab ${ui.tab === k ? 'on' : ''}" data-act="tab" data-id="${k}"${!L && k !== 'data' && k !== 'home' ? ' disabled' : ''}>${n}${k === 'moves' && nOff ? `<span class="badge">${nOff}</span>` : ''}</button>`).join('');
   const view = { home: vHome, roster: vRoster, stats: vStats, league: vLeague, moves: vMoves, coach: vCoach, data: vData, help: vHelp, page: vPage }[ui.tab];
@@ -7325,30 +7380,33 @@ function careerAct(a, el) {
     case 'cAns': { const [i, j] = id.split(':').map(Number); ui.cNew.ans[i] = j; break; }
     case 'cStyle': ui.cNew.style = id; break;
     case 'cDrill': G.setCareerDrill(L, id || null); break;
-    case 'cCreate': { const c = ui.cNew; if (!c.name.trim()) { flash('Give your player a name.'); break; } const e = G.careerCreate(L, Object.assign({}, c, { pos: c.pos || G.CAREER_POS[c.grp][0], ht: c.ht || HT[DEF_HT[c.grp]], wt: c.wt || DEF_WT[c.grp] })); if (e) flash(e); else { track('career-create/' + c.grp + '/' + c.tier); toTop(); } break; }
-    case 'cReal': { const e = G.careerChooseReal(L, +id); if (e) flash(e); else { track('career-real'); toTop(); } break; }
+    case 'cCreate': { const c = ui.cNew; if (!c.name.trim()) { flash(refused('Give your player a name.')); break; } const e = refused(G.careerCreate(L, Object.assign({}, c, { pos: c.pos || G.CAREER_POS[c.grp][0], ht: c.ht || HT[DEF_HT[c.grp]], wt: c.wt || DEF_WT[c.grp] }))); if (e) flash(e); else { track('career-create/' + c.grp + '/' + c.tier); toTop(); } break; }
+    case 'cReal': { const e = refused(G.careerChooseReal(L, +id)); if (e) flash(e); else { track('career-real'); toTop(); } break; }
     case 'cRealGrp': ui.cRealGrp = id; ui.cRealShow = 80; break;
     case 'cRealMore': ui.cRealShow = (ui.cRealShow || 80) + 80; break;
-    case 'cNext': { const e = G.careerNext(L, IM, id); if (e) flash(e); toTop(); break; }
+    case 'cNext': {
+      const ph = L.phase, was = (G.careerP(L) || {}).team, e = refused(G.careerNext(L, IM, id));
+      if (e) flash(e); else if (ph === 'preseason' && L.phase === 'regular') ui.cue = 'kickoff'; else if (ph === 'draft' && was === -3 && G.careerP(L).team >= 0) ui.cue = 'pick';
+      toTop(); break; }
     case 'cYear': { for (let i = 0; i < +id; i++) G.careerSimYear(L, IM); break; }
-    case 'cSign': { const e = G.careerSign(L, +id, (ui.shp && ui.shp[+id]) || 'std'); ui.shp = null; flash(e || 'Signed.'); break; }
-    case 'cHaggle': flash(G.careerHaggle(L, +id)); break;
-    case 'cDisc': flash(G.careerDiscount(L, +id)); break;
-    case 'cRaise': flash(G.careerAskRaise(L)); break;
-    case 'cHold': flash(G.careerHoldout(L, id === 'on')); break;
-    case 'cStart': flash(G.careerAskStart(L)); break;
-    case 'cAccept': flash(G.careerAcceptRole(L)); break;
-    case 'cTrade': flash(G.careerRequestTrade(L, id)); break;
+    case 'cSign': { const e = refused(G.careerSign(L, +id, (ui.shp && ui.shp[+id]) || 'std')); ui.shp = null; flash(e || 'Signed.'); break; }
+    case 'cHaggle': { const o = G.careerOffers(L)[+id], s0 = o && o.sal, m = G.careerHaggle(L, +id); answer(o && o.sal > s0, m); break; }
+    case 'cDisc': { const o = G.careerOffers(L)[+id], d0 = o && o.disc, m = G.careerDiscount(L, +id); answer(o && !d0 && o.disc, m); break; }
+    case 'cRaise': { const s0 = (G.careerRaiseInfo(L) || {}).sal, m = G.careerAskRaise(L); answer((G.careerRaiseInfo(L) || {}).sal !== s0, m); break; }
+    case 'cHold': { const m = G.careerHoldout(L, id === 'on'), p = G.careerP(L); answer(p && p.team >= 0 && !!p.holdout === (id === 'on'), m); break; }
+    case 'cStart': { const f0 = L.career.forced, m = G.careerAskStart(L); answer(L.career.forced !== f0, m); break; }
+    case 'cAccept': { const y0 = L.career.acceptY, m = G.careerAcceptRole(L); answer(L.career.acceptY !== y0, m); break; }
+    case 'cTrade': { const t0 = L.career.treq, m = G.careerRequestTrade(L, id); answer(L.career.treq !== t0, m); break; }
     case 'cTradeNo': flash(G.careerCancelTrade(L)); break;
-    case 'cDeal': { const e = G.careerTakeDeal(L, +id); flash(e || 'Traded.'); break; }
+    case 'cDeal': { const e = refused(G.careerTakeDeal(L, +id)); flash(e || 'Traded.'); break; }
     case 'cDealNo': flash(G.careerDeclineDeals(L)); break;
     case 'cFocus': G.setCareerFocus(L, id); break;
     case 'cPlan': G.setCareerPlan(L, id); break;
     case 'cDismiss': G.dismissAlert(L, id); break;
     case 'gYear': ui.gYear = +id; break;
     case 'dcAll': ui.dcAll = ui.dcAll === +id ? null : +id; break;
-    case 'cSwitch': { const e = G.careerSwitch(L, +id); flash(e || 'Position changed.'); break; }
-    case 'cCoach': { const e = G.careerBecomeCoach(L, +id); flash(e || 'You\'re a coach now.'); break; }
+    case 'cSwitch': { const e = refused(G.careerSwitch(L, +id)); flash(e || 'Position changed.'); break; }
+    case 'cCoach': { const e = refused(G.careerBecomeCoach(L, +id));flash(e || 'You\'re a coach now.'); break; }
     default: return false;
   }
   save(); render(); return true;
@@ -7407,14 +7465,14 @@ function act(a, el) {
       if (ui.confirm !== id) { ui.confirm = id; render(); return; }
       ui.confirm = null;
       if (id === 'reset') { L = null; DB.set(SLOT, null).catch(() => {}); ui.tab = 'home'; ui.cNew = null; flash(SLOT === 'career' ? 'Career deleted.' : 'League deleted. Your imported data is still here.'); }
-      else if (id.startsWith('cGM')) { const e = G.careerToGM(L, +id.slice(3)); if (e) flash(e); else { ui.tab = 'home'; flash(`Welcome to the front office. You run the ${tname(me())}.`); toTop(); } }
-      else if (id === 'cCamp') { const e = G.careerNext(L, IM); if (e) flash(e); toTop(); }
+      else if (id.startsWith('cGM')) { const e = refused(G.careerToGM(L, +id.slice(3))); if (e) flash(e); else { ui.tab = 'home'; flash(`Welcome to the front office. You run the ${tname(me())}.`); toTop(); } }
+      else if (id === 'cCamp') { const e = refused(G.careerNext(L, IM));if (e) flash(e); toTop(); }
       else if (id === 'cAgain') { flash('Playing on to the next draft…'); render(); setTimeout(() => { const e = G.careerAgain(L, IM); if (e) flash(e); else { ui.cNew = null; ui.cWay = null; ui.tab = 'home'; toTop(); } save(); render(); }, 30); return; }
       else if (id === 'cFresh') { L = null; DB.set('career', null).catch(() => {}); SLOT = 'career'; try { localStorage.setItem('gg-slot', 'career'); } catch (e2) { /* private mode */ } ui.cNew = null; ui.cWay = null; ui.tab = 'home'; toTop(); }
       else if (id === 'expStop') { G.expStop(L); flash('Expansion draft done. Next: the college draft.'); toTop(); }
-      else if (id === 'cRetire') { const e = G.careerRetire(L); flash(e || 'You have retired.'); toTop(); }
-      else if (id.startsWith('fire')) { const e = G.fireCoach(L, id.slice(4)); flash(e || 'Coach fired. Hire a replacement before kickoff.'); }
-      else if (id.startsWith('rst')) { const e = G.restructure(L, +id.slice(3)); flash(e || 'Restructured.'); }
+      else if (id === 'cRetire') { const e = refused(G.careerRetire(L)); flash(e || 'You have retired.'); toTop(); }
+      else if (id.startsWith('fire')) { const e = refused(G.fireCoach(L, id.slice(4))); flash(e || 'Coach fired. Hire a replacement before kickoff.'); }
+      else if (id.startsWith('rst')) { const e = refused(G.restructure(L, +id.slice(3)));flash(e || 'Restructured.'); }
       else if (id.startsWith('rlj')) { const d = G.deadCharge(L, L.players[+id.slice(3)], true); G.release(L, +id.slice(3), true); ui.open = null; flash(`June 1 cut: ${G.money(d.now)} dead money this year, ${G.money(d.later)} next year.`); }
       else if (id.startsWith('rel')) { const dc = G.deadCharge(L, L.players[+id.slice(3)]); G.release(L, +id.slice(3)); ui.open = null; flash('Player released to the waiver pool.' + (dc ? ` ${G.money(dc)} in dead money stays on your ${G.capYear(L)} payroll.` : '')); }
       break;
@@ -7432,71 +7490,71 @@ function act(a, el) {
     case 'setDiff': G.setDifficulty(L, id); flash(`Difficulty is now ${G.DIFF[id].name}.`); break;
     case 'newLeague': L = G.newLeague(IM, $('#pickTeam').value, { diff: ui.newDiff || 'pro', startYear: ui.startYear || 1970, realCareers: ui.realCareers !== false }); ui.tab = 'home'; track('new-league/' + (ui.startYear || 1970)); track('team/' + me().pfr); track('difficulty/' + (ui.newDiff || 'pro')); if (ui.realCareers === false) track('real-careers/off'); flash(`Welcome to ${tname(me())}.`); break;
     case 'autocut': G.cutTo(L, L.user, G.rules(L.year).rosterMax); break;
-    case 'startSeason': { const e = G.startRegular(L); if (e) flash(e); break; }
+    case 'startSeason': { const e = refused(G.startRegular(L)); if (e) flash(e); else ui.cue = 'kickoff'; break; }
     case 'simWeek': G.simWeek(L); break;
     case 'simSeason': while (L.phase === 'regular') G.simWeek(L); break;
     case 'simRound': G.simPlayoffRound(L); break;
     case 'startDraft': if (L.fired) break; G.startDraft(L, IM); ui.draftGrp = 'ALL'; ui.draftShow = 60; break;
-    case 'expPick': { const e = G.expPick(L, +id); if (e) flash(e); break; }
-    case 'expAuto': { const e = G.expAutoPick(L); if (e) flash(e); break; }
+    case 'expPick': { const e = refused(G.expPick(L, +id)); if (e) flash(e); break; }
+    case 'expAuto': { const e = refused(G.expAutoPick(L));if (e) flash(e); break; }
     case 'expAll': G.expAutoAll(L); break;
     case 'expMore': ui.expShow = (ui.expShow || 60) + 60; break;
     case 'beginDraft': G.beginDraft(L); break;
-    case 'scout': { const e = G.scoutPlayer(L, +id); if (e) flash(e); break; }
+    case 'scout': { const e = refused(G.scoutPlayer(L, +id));if (e) flash(e); break; }
     case 'draftMore': ui.draftShow = (ui.draftShow || 60) + 60; break;
     case 'toMyPick': G.draftUntilUser(L); break;
     case 'autoPick': G.aiPick(L); G.draftUntilUser(L); break;
     case 'draftPick': G.makePick(L, +id); G.draftUntilUser(L); break;
     case 'draftRest': G.draftAll(L); break;
     case 'endDraft': G.endDraft(L); break;
-    case 'nextSeason': { const e = G.startNextSeason(L); if (e) flash(e); else track('season-played'); break; }
+    case 'nextSeason': { const e = refused(G.startNextSeason(L));if (e) flash(e); else track('season-played'); break; }
     case 'chip': ui[el.dataset.key] = id; if (el.dataset.key === 'st') { ui.statPid = null; } if (el.dataset.key === 'draftGrp') ui.draftShow = 60; if (el.dataset.key === 'prGrp') ui.prShow = 50; break;
     case 'open': ui.open = ui.open === +id ? null : +id; ui.confirm = null; break;
     case 'lg': ui.lg = id; break;
     case 'trkAll': ui.trkAll = true; break;
     case 'lead': ui.leadKey = id; break;
     case 'week': ui.resWeek = +id; break;
-    case 'sign': { const e = G.sign(L, +id); flash(e || 'Signed.'); break; }
-    case 'resign': { const e = G.resign(L, +id); flash(e || 'Re-signed.'); break; }
-    case 'tag': { const e = G.franchiseTag(L, +id); flash(e || 'Franchise tag applied.'); break; }
-    case 'ttag': { const e = G.transitionTag(L, +id); flash(e || 'Transition tag applied. Other teams can still make him an offer; you get to match.'); break; }
-    case 'opt5': { const e = G.exerciseOption(L, +id); flash(e || 'Fifth-year option picked up.'); break; }
+    case 'sign': { const e = refused(G.sign(L, +id)); flash(e || 'Signed.'); break; }
+    case 'resign': { const e = refused(G.resign(L, +id)); flash(e || 'Re-signed.'); break; }
+    case 'tag': { const e = refused(G.franchiseTag(L, +id)); flash(e || 'Franchise tag applied.'); break; }
+    case 'ttag': { const e = refused(G.transitionTag(L, +id)); flash(e || 'Transition tag applied. Other teams can still make him an offer; you get to match.'); break; }
+    case 'opt5': { const e = refused(G.exerciseOption(L, +id));flash(e || 'Fifth-year option picked up.'); break; }
     case 'opt5no': { G.declineOption(L, +id); flash('Option declined. He plays out his deal and can become a free agent.'); break; }
-    case 'psDown': { const e = G.toPracticeSquad(L, +id); ui.open = null; flash(e || 'Moved to the practice squad.'); break; }
-    case 'psSign': { const e = G.toPracticeSquad(L, +id); flash(e || 'Signed to your practice squad.'); break; }
-    case 'psUp': { const e = G.promoteFromPS(L, +id); flash(e || 'Promoted to the active roster.'); break; }
+    case 'psDown': { const e = refused(G.toPracticeSquad(L, +id)); ui.open = null; flash(e || 'Moved to the practice squad.'); break; }
+    case 'psSign': { const e = refused(G.toPracticeSquad(L, +id)); flash(e || 'Signed to your practice squad.'); break; }
+    case 'psUp': { const e = refused(G.promoteFromPS(L, +id));flash(e || 'Promoted to the active roster.'); break; }
     case 'psCut': { const p = L.players[+id]; if (p) { delete p.ps; p.team = -1; flash(`${p.name} released.`); } break; }
-    case 'psPoach': { const e = G.signFromPS(L, +id); flash(e || 'Signed off their practice squad.'); break; }
-    case 'letGo': { const e = G.letGo(L, +id); flash(e || 'Released to free agency.'); break; }
-    case 'matchSheet': { const e = G.matchSheet(L, +id); flash(e || 'Offer matched. He stays.'); break; }
-    case 'declineSheet': { const e = G.declineSheet(L, +id); flash(e || 'He leaves. Compensation picks added.'); break; }
-    case 'sheet': { const e = G.sendSheet(L, +id); flash(e || 'His team did not match. He is yours.'); break; }
-    case 'protect': { const e = G.toggleProtect(L, +id); if (e) flash(e); break; }
-    case 'advanceFA': { const e = G.advanceFA(L); if (e) flash(e); break; }
+    case 'psPoach': { const e = refused(G.signFromPS(L, +id)); flash(e || 'Signed off their practice squad.'); break; }
+    case 'letGo': { const e = refused(G.letGo(L, +id)); flash(e || 'Released to free agency.'); break; }
+    case 'matchSheet': { const e = refused(G.matchSheet(L, +id)); flash(e || 'Offer matched. He stays.'); break; }
+    case 'declineSheet': { const e = refused(G.declineSheet(L, +id)); flash(e || 'He leaves. Compensation picks added.'); break; }
+    case 'sheet': { const e = refused(G.sendSheet(L, +id)); flash(e || 'His team did not match. He is yours.'); break; }
+    case 'protect': { const e = refused(G.toggleProtect(L, +id)); if (e) flash(e); break; }
+    case 'advanceFA': { const e = refused(G.advanceFA(L));if (e) flash(e); break; }
     case 'mktMore': ui.mktShow = (ui.mktShow || 30) + 30; break;
-    case 'extend': { const e = G.extend(L, +id); flash(e || 'Extension signed.'); break; }
+    case 'extend': { const e = refused(G.extend(L, +id));flash(e || 'Extension signed.'); break; }
     case 'bid': {
       const k = el.dataset.key, p = L.players[+id], b = (L.fa.bids || {})[+id], ask = G.baseAsk(L, p);
       if (k === 'x') { G.withdrawBid(L, +id); break; }
       let sal = b ? b.sal : ask, yrs = b ? b.yrs : Math.max(1, Math.min(5, p.age <= 26 ? 4 : p.age <= 29 ? 3 : p.age <= 31 ? 2 : 1));
       if (k === 'sal+') sal += ask * 0.05; if (k === 'sal-') sal = Math.max(ask * 0.5, sal - ask * 0.05);
       if (k === 'yrs+') yrs = Math.min(5, yrs + 1); if (k === 'yrs-') yrs = Math.max(1, yrs - 1);
-      const e = G.placeBid(L, +id, sal, yrs); if (e) flash(e); break;
+      const e = refused(G.placeBid(L, +id, sal, yrs));if (e) flash(e); break;
     }
     case 'shop': ui.give = ['p:' + id]; ui.get = []; ui.tview = 'p'; ui.tab = 'moves'; break;
     case 'tview': ui.tview = id; break;
-    case 'acceptOffer': { const e = G.acceptOffer(L, +id); flash(e || 'Trade accepted.'); break; }
+    case 'acceptOffer': { const e = refused(G.acceptOffer(L, +id));flash(e || 'Trade accepted.'); break; }
     case 'rejectOffer': G.rejectOffer(L, +id); flash('Offer rejected.'); break;
     case 'tp': { ui.found = null; const side = el.dataset.side;
       if (side === 'get' && ui.tradeTeam === -1) {
         const owner = id[0] === 'p' ? (L.players[+id.slice(2)] || {}).team : (G.pickById(L, +id.slice(2)) || {}).own;
         if (owner != null && owner !== ui.getTeam) { if (ui.get.length) flash(`Now trading with ${tname(L.teams[owner])}.`); ui.get = []; ui.getTeam = owner; }
       }
-      const arr = ui[side]; const i = arr.indexOf(id); if (i >= 0) arr.splice(i, 1); else if (arr.length < 6) arr.push(id); else flash('A deal can include up to 6 items per side.'); break; }
+      const arr = ui[side]; const i = arr.indexOf(id); if (i >= 0) arr.splice(i, 1); else if (arr.length < 6) arr.push(id); else flash(refused('A deal can include up to 6 items per side.')); break; }
     case 'clearTrade': ui.give = []; ui.get = []; ui.found = null; break;
-    case 'propose': { const pk = sel => ({ players: sel.filter(x => x[0] === 'p').map(x => +x.slice(2)), picks: sel.filter(x => x[0] === 'k').map(x => +x.slice(2)) }); const tt = ui.tradeTeam === -1 ? ui.getTeam : (ui.tradeTeam == null ? L.teams.find(t => t.id !== L.user).id : ui.tradeTeam); if (tt == null || tt < 0) { flash('Pick something to receive first.'); break; } const r = G.proposeTrade(L, tt, pk(ui.give), pk(ui.get)); flash(r.msg); if (r.ok) { ui.give = []; ui.get = []; } break; }
+    case 'propose': { const pk = sel => ({ players: sel.filter(x => x[0] === 'p').map(x => +x.slice(2)), picks: sel.filter(x => x[0] === 'k').map(x => +x.slice(2)) }); const tt = ui.tradeTeam === -1 ? ui.getTeam : (ui.tradeTeam == null ? L.teams.find(t => t.id !== L.user).id : ui.tradeTeam); if (tt == null || tt < 0) { flash(refused('Pick something to receive first.')); break; } const r = G.proposeTrade(L, tt, pk(ui.give), pk(ui.get)); refused(!r.ok); flash(r.msg); if (r.ok) { ui.give = []; ui.get = []; } break; }
     case 'coach': me().coach[el.dataset.key] = id; break;
-    case 'scheme': { const e = G.setScheme(L, id); flash(e || `You now run the ${G.SCHEME[id].name}.`); break; }
+    case 'scheme': { const e = refused(G.setScheme(L, id));flash(e || `You now run the ${G.SCHEME[id].name}.`); break; }
     case 'plan': G.setGamePlan(L, el.dataset.key, id || null); break;
     case 'toDepth': ui.tab = 'roster'; ui.grp = id || 'QB'; ui.open = null; toTop(); break;
     case 'dcMove': G.moveDepth(L, L.user, +id, +el.dataset.key); break;
@@ -7506,8 +7564,8 @@ function act(a, el) {
     case 'prMore': ui.prShow = (ui.prShow || 50) + 50; break;
     case 'apYear': ui.apYear = +id; break;
     case 'pickFound': { const p = L.players[+id]; if (p) { ui.tradeTeam = p.team; ui.get = ['p:' + p.id]; ui.tview = 'p'; ui.tGrpGet = 'ALL'; ui.found = null; ui.tq = ''; } break; }
-    case 'findTrade': { const pk = sel => ({ players: sel.filter(x => x[0] === 'p').map(x => +x.slice(2)), picks: sel.filter(x => x[0] === 'k').map(x => +x.slice(2)) }); const r = G.findTrades(L, pk(ui.give)); ui.found = r.err ? { err: r.err } : { offers: r.offers, give: ui.give.slice() }; ui.focus = '.found'; break; }
-    case 'takeFound': { const F = ui.found, o = F && F.offers && F.offers[+id]; if (!o) break; const pk = sel => ({ players: sel.filter(x => x[0] === 'p').map(x => +x.slice(2)), picks: sel.filter(x => x[0] === 'k').map(x => +x.slice(2)) }); const r = G.proposeTrade(L, o.from, pk(F.give), o.get); flash(r.msg); if (r.ok) { ui.give = []; ui.get = []; ui.found = null; } break; }
+    case 'findTrade': { const pk = sel => ({ players: sel.filter(x => x[0] === 'p').map(x => +x.slice(2)), picks: sel.filter(x => x[0] === 'k').map(x => +x.slice(2)) }); const r = G.findTrades(L, pk(ui.give)); ui.found = refused(r.err) ? { err: r.err } : { offers: r.offers, give: ui.give.slice() }; ui.focus = '.found'; break; }
+    case 'takeFound': { const F = ui.found, o = F && F.offers && F.offers[+id]; if (!o) break; const pk = sel => ({ players: sel.filter(x => x[0] === 'p').map(x => +x.slice(2)), picks: sel.filter(x => x[0] === 'k').map(x => +x.slice(2)) }); const r = G.proposeTrade(L, o.from, pk(F.give), o.get); refused(!r.ok); flash(r.msg); if (r.ok) { ui.give = []; ui.get = []; ui.found = null; } break; }
     case 'help': if (ui.tab === 'help') { ui.tab = ui.helpBack || 'home'; } else { ui.helpBack = ui.tab; ui.helpOpen = SLOT === 'career' ? 'career' : HELP_FOR_TAB[ui.tab] || 'quick'; ui.helpQ = ''; ui.tab = 'help'; ui.focus = '#h-' + ui.helpOpen; } toTop(); track('help/' + (ui.helpOpen || ''), true); break;
     case 'helpGo': if (ui.tab !== 'help') { ui.helpBack = ui.tab; ui.tab = 'help'; } ui.helpOpen = id; ui.helpQ = ''; ui.focus = '#h-' + id; track('help/' + id, true); break;
     case 'helpNudgeX': ui.helpSeen = true; try { localStorage.setItem('gg-help-seen', '1'); } catch (e) { /* ignore */ } break;
@@ -7515,24 +7573,25 @@ function act(a, el) {
     case 'shopBlock': {
       const pk = sel => ({ players: sel.filter(x => x[0] === 'p').map(x => +x.slice(2)), picks: sel.filter(x => x[0] === 'k').map(x => +x.slice(2)) });
       const r = G.shopBlock(L, pk(ui.give), { want: ui.blockWant || 'best', pos: ui.blockWant === 'picks' ? '' : (ui.blockPos || '') });
-      if (r.err) { ui.blockMsg = r.err; break; }
+      if (refused(r.err)) { ui.blockMsg = r.err; break; }
+      refused(!r.n);
       ui.blockMsg = r.n ? '' : 'No team made an offer. Try a different ask, another position, or add more to the package.';
       if (r.n) { flash(`${r.n} team${r.n === 1 ? '' : 's'} made offers. They're under Trade offers at the top.`); ui.focus = '.offers'; toTop(); }
       break;
     }
     case 'campAll': ui.campAll = !ui.campAll; break;
-    case 'expT': { const e = G.toggleExp(L, +id); if (e) flash(e); break; }
-    case 'ringAdd': { const e = G.retireNumber(L, L.user, +id, 'user'); flash(e || 'Number retired.'); break; }
+    case 'expT': { const e = refused(G.toggleExp(L, +id)); if (e) flash(e); break; }
+    case 'ringAdd': { const e = refused(G.retireNumber(L, L.user, +id, 'user'));flash(e || 'Number retired.'); break; }
     case 'ringAll': ui.ringAll = true; break;
-    case 'ir': { const e = G.placeIR(L, +id); flash(e || 'Placed on injured reserve. His roster spot is open.'); break; }
-    case 'irOff': { const e = G.activateIR(L, +id); flash(e || 'Activated from injured reserve.'); break; }
-    case 'dOffer': { if (id === 'yes') { const e = G.acceptDraftOffer(L); flash(e || 'Trade accepted. You moved down.'); G.draftUntilUser(L); } else { G.declineDraftOffer(L); flash('You kept the pick.'); } break; }
+    case 'ir': { const e = refused(G.placeIR(L, +id)); flash(e || 'Placed on injured reserve. His roster spot is open.'); break; }
+    case 'irOff': { const e = refused(G.activateIR(L, +id)); flash(e || 'Activated from injured reserve.'); break; }
+    case 'dOffer': { if (id === 'yes') { const e = refused(G.acceptDraftOffer(L));flash(e || 'Trade accepted. You moved down.'); G.draftUntilUser(L); } else { G.declineDraftOffer(L); flash('You kept the pick.'); } break; }
     case 'st': ui.st = id; ui.statPid = null; break;
     case 'box': ui.box = id || null; if (id) toTop(); break;
     case 'histYear': ui.histYear = +id; break;
-    case 'takeJob': { const e = G.takeJob(L, +id); flash(e || `Welcome to ${tname(me())}.`); ui.tab = 'home'; break; }
-    case 'hire': { const e = G.hireCoach(L, +id); flash(e || 'Hired.'); break; }
-    case 'reneg': { const e = G.renegotiate(L, +id); flash(e || 'New deal signed.'); break; }
+    case 'takeJob': { const e = refused(G.takeJob(L, +id)); flash(e || `Welcome to ${tname(me())}.`); ui.tab = 'home'; break; }
+    case 'hire': { const e = refused(G.hireCoach(L, +id)); flash(e || 'Hired.'); break; }
+    case 'reneg': { const e = refused(G.renegotiate(L, +id));flash(e || 'New deal signed.'); break; }
     case 'stYear': ui.stYear = +id; break;
     case 'tsSort': ui.tsSort = id || 'w'; break;
     case 'statPlayer': if (id) openPage('p', +id); break;
@@ -7541,11 +7600,11 @@ function act(a, el) {
     case 'pgBack': pageBack(); break;
     case 'tradeFor': { const p = G.getP(L, +id); if (p && p.team >= 0) { ui.tradeTeam = p.team; ui.getTeam = null; ui.get = ['p:' + p.id]; ui.tab = 'moves'; ui.focus = '#tradeTeam'; } break; }
     case 'tradeWith': ui.tradeTeam = +id; ui.getTeam = null; ui.get = []; ui.tab = 'moves'; ui.focus = '#tradeTeam'; break;
-    case 'hurt': { const p = L.players[+id]; const e = G.setPlayHurt(L, +id, !p.playHurt); if (e) flash(e); else flash(p.playHurt ? `${p.name} will play through the injury.` : `${p.name} will rest until healthy.`); break; }
+    case 'hurt': { const p = L.players[+id]; const e = refused(G.setPlayHurt(L, +id, !p.playHurt)); if (e) flash(e); else flash(p.playHurt ? `${p.name} will play through the injury.` : `${p.name} will rest until healthy.`); break; }
     case 'impKind': ui.impKind = id; break;
     case 'import': {
       const text = $('#impText').value;
-      try { const yk = String(ui.impYear).trim().toLowerCase(); if (ui.impKind !== 'roster' && !/^(19[7-9]\d|20[0-3]\d)s?$/.test(yk)) throw new Error('Enter a draft year like 1985, or 1984s for the 1984 supplemental draft.'); flash(importText(text, ui.impKind, ui.impKind === 'roster' ? ui.impTeam : (/s$/.test(yk) ? yk : +yk))); G.setDrafts(IM.drafts); } catch (e) { flash(e.message); }
+      try { const yk = String(ui.impYear).trim().toLowerCase(); if (ui.impKind !== 'roster' && !/^(19[7-9]\d|20[0-3]\d)s?$/.test(yk)) throw new Error('Enter a draft year like 1985, or 1984s for the 1984 supplemental draft.'); flash(importText(text, ui.impKind, ui.impKind === 'roster' ? ui.impTeam : (/s$/.test(yk) ? yk : +yk))); G.setDrafts(IM.drafts); } catch (e) { flash(refused(e.message)); }
       break;
     }
     case 'exportData': {
@@ -7570,9 +7629,12 @@ function act(a, el) {
 }
 
 document.addEventListener('click', e => {
+  // a tap anywhere else closes the sound panel
+  if (!e.target.closest('.sndpanel, .sndbtn')) sndClose();
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   const a = el.dataset.act;
-  if (a === 'sound') { SOUND.toggle(el.dataset.id); if (el.dataset.id === 'fx') SOUND.sfx('sign'); el.closest('.card').outerHTML = soundCard(); return; }
+  if (a === 'sndPanel') { ui.sndOpen = !ui.sndOpen; paintSound(); SOUND.sfx('tap'); return; }
+  if (a === 'sound') { SOUND.toggle(el.dataset.id); if (el.dataset.id === 'fx') SOUND.sfx('sign'); paintSound(); return; }
   sndDone = false; const drafting = a === 'draftPick' && L && L.phase === 'draft'; act(a, el);
   if (!sndDone) SOUND.sfx(drafting ? 'pick' : 'tap');
 });

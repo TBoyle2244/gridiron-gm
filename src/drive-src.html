@@ -42,7 +42,12 @@ canvas { display:block; width:100%; height:100%; touch-action:none; -webkit-user
 #pcard .pk-dots { display:flex; gap:3px; } #pcard .pk-dots i { width:7px; height:7px; background:#08214d; border:1px solid #36a3ff; } #pcard .pk-dots i.on { background:#6ff3ff; }
 #pcard .pk-row { display:flex; gap:6px; flex-wrap:wrap; } #pcard .pk-stop { border-color:#ffd34d; } #pcard button { background:#1659b8; border:2px solid #6ff3ff; color:#fff; font:800 13px/1 system-ui, sans-serif; padding:8px 10px; } #pcard .pk-sim { border-color:#2b7fe0; font-weight:700; opacity:.85; }
 @media (max-height:520px) { #pcard { padding:5px 7px; max-width:31vw; font-size:11px; } #pcard b { font-size:13px; } #pcard small { margin:1px 0 4px; } #pcard button { padding:6px 8px; font-size:12px; } }
-#sndb { position:absolute; z-index:5; right:max(10px, env(safe-area-inset-right,0px)); top:calc(8px + env(safe-area-inset-top,0px)); width:40px; height:36px; background:#0f3f8f; border:3px solid #36a3ff; color:#fff; font:700 16px/1 system-ui; padding:0; }
+#snd { position:fixed; z-index:8; right:max(10px, env(safe-area-inset-right,0px)); top:calc(6px + env(safe-area-inset-top,0px)); display:flex; gap:6px; }
+#snd button { width:58px; height:42px; background:#0f3f8f; border:3px solid #36a3ff; color:#fff; font:800 11px/1.15 system-ui, sans-serif; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; cursor:pointer; touch-action:manipulation; }
+#snd button span { font-size:13px; }
+#snd button[aria-pressed="false"] { background:#22262e; border:3px dashed #9aa4b2; }
+#snd button[aria-pressed="false"] b { text-decoration:line-through; }
+body .arc-match .mh { align-self:flex-start; width:min(1000px, calc(100% - 128px)); min-height:42px; display:grid; place-items:center; }
 #btns { position:absolute; right:calc(12px + env(safe-area-inset-right,0px)); bottom:calc(36px + env(safe-area-inset-bottom,0px)); display:flex; flex-direction:column; gap:8px; }
 .big { font-family:var(--cond); font-weight:700; font-size:17px; letter-spacing:.05em; text-transform:uppercase; border:0; border-radius:12px; padding:12px 16px; background:var(--gold); color:#14110a; box-shadow:0 2px 0 rgba(0,0,0,.35); cursor:pointer; min-width:96px; }
 .big.alt { background:#f2f4ef; color:#15211a; }
@@ -50,7 +55,7 @@ canvas { display:block; width:100%; height:100%; touch-action:none; -webkit-user
 .kwin { position:absolute; top:0; bottom:0; background:rgba(226,180,68,.35); border-left:3px solid #e2b444; border-right:3px solid #e2b444; }
 .kmark { position:absolute; top:5px; width:14px; height:24px; border-radius:50%; background:#7a3f17; border:2px solid #fff; left:calc(50% - 7px); }
 .big:active { transform:translateY(1px); }
-#sheet { position:absolute; z-index:4; left:max(8px, env(safe-area-inset-left,0px)); right:max(8px, env(safe-area-inset-right,0px)); bottom:0; background:var(--panel); border:1px solid var(--line); border-bottom:0; padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px)); max-height:calc(100% - 40px); overflow:auto; border-radius:16px 16px 0 0; box-shadow:0 -6px 20px rgba(0,0,0,.25); }
+#sheet { position:absolute; z-index:4; left:max(8px, env(safe-area-inset-left,0px)); right:max(8px, env(safe-area-inset-right,0px)); bottom:0; background:var(--panel); border:1px solid var(--line); border-bottom:0; padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px)); max-height:calc(100% - 54px - env(safe-area-inset-top,0px)); overflow:auto; border-radius:16px 16px 0 0; box-shadow:0 -6px 20px rgba(0,0,0,.25); }
 #sheet h3 { margin:0 0 4px; font-family:var(--cond); font-size:15px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
 #sheet p { margin:4px 0 10px; font-size:14px; line-height:1.4; }
 .plays { display:grid; grid-template-columns:repeat(6,1fr); gap:6px; }
@@ -77,7 +82,8 @@ label.f { display:block; font-family:var(--cond); font-size:13px; letter-spacing
 <body>
 <div id="bar"><div class="tm" id="tA">GM</div><div class="mid" id="mid"><b>Play the Game</b>preview</div><div class="tm r" id="tB"></div></div>
 <div id="rot"><div class="ph"></div><b>Turn your phone sideways</b><small>Play the Game runs in landscape. Rotate your phone (and turn off rotation lock if it's on).</small></div>
-<div id="stage"><canvas id="cv"></canvas><div id="hud"><div id="msg"></div></div><div id="tip"></div><div id="btns"></div><div id="pcard"></div><button id="sndb" aria-label="Sound"></button><div id="sheet"></div></div>
+<div id="stage"><canvas id="cv"></canvas><div id="hud"><div id="msg"></div></div><div id="tip"></div><div id="btns"></div><div id="pcard"></div><div id="sheet"></div></div>
+<div id="snd"><button data-snd="music" aria-label="Music"></button><button data-snd="fx" aria-label="Sound effects"></button></div>
 <script>
 /*ENGINE*/
 </script>
@@ -203,6 +209,7 @@ function followPath(u, sp, dt) { const [tx, ty] = u.rpath[u.rpi]; steer(u, tx, t
 /* ---------- game state ---------- */
 let me = null, op = null, GS = null;
 function newGame(myId, opId, n) {
+  SND.hush(); band('stadium');
   me = teamData(myId); op = teamData(opId); setKits(KIT);
   GS = { ko: true, n: n > 4 || n === 3 ? n : 5, poss: 0, q: 1, clock: (n > 4 || n === 3 ? n : 5) * 60, qLen: (n > 4 || n === 3 ? n : 5) * 60, running: false, to: 3, runCap: 15, my: 0, them: 0, y: 25, down: 1, togo: 10, mode: 'call', log: [], stats: {}, oppLog: [], year: L.year, over: false, twoPt: L.year >= 1994 };
   $('#tA').innerHTML = `<span>${esc(me.abbr)}</span><span class="sc" id="s1">0</span>`; $('#tB').innerHTML = `<span class="sc" id="s2">0</span><span>${esc(op.abbr)}</span>`;
@@ -543,6 +550,7 @@ function step(dt) {
     steer(q, B.lx, B.ly, q.sp * 0.8, dt, 14);
     if (f >= 1) {
       if (P.land < -4 && P.play.kr === 'ko' && Math.random() < 0.0) {}
+      SND.catch();
       if (P.call) { B.st = 'run'; P.carrier = q; q.vx = q.vy = 0; q.kneel = P.call === 'knee'; endPlay({ kind: P.call, y: q.y, who: q }); return; }
       B.st = 'run'; P.carrier = q; tip('Slide up/down to change lanes · tap to juke · swipe right to dive, left to slide'); btns();
     }
@@ -651,7 +659,7 @@ function endPlay(r) {
   }
   if (r.kind === 'int' && r.by && !GS.goal2) { const ret = Math.random() < 0.08 ? 100 : rnd(0, 22); r.ry = Math.max(0, r.y - ret); r.six = r.ry <= 0; }
   P.done = true; P.result = r; touch = null; btns();
-  if (r.kind === 'tackle' || r.kind === 'sack') { SND.hit(); setTimeout(() => SND.whistle(), 250); } else if (r.kind === 'inc' || r.kind === 'oob') SND.whistle(); else if (r.kind === 'td') SND.td(); else if (r.kind === 'int' || r.kind === 'fumble' || r.kind === 'safety') { SND.hit(); SND.groan(); }
+  if (r.kind === 'tackle' || r.kind === 'sack') { SND.hit(); SND.later(() => SND.whistle(), 250); } else if (r.kind === 'inc' || r.kind === 'oob') SND.whistle(); else if (r.kind === 'td') SND.td(); else if (r.kind === 'int' || r.kind === 'fumble' || r.kind === 'safety') { SND.hit(); SND.groan(); if (r.kind !== 'safety') SND.later(() => SND.whistle(), 250); }
   if (r.kind === 'td') startTD(r.who || P.carrier || P.qb, GS.goal2 ? '2 POINTS!' : 'TOUCHDOWN!');
   if (P.play.kr) return endReturn(r);
   const pass = !P.play.run, c = r.who, startY = GS.y;
@@ -716,6 +724,7 @@ function startReturn(kind, land) {
   P = { play: { run: true, kr: kind }, t: 0, off, def, qb: ret, runner: ret, rbs: [], tes: [], wrs: [], dl: [], lb: [], db: [], elig: [], locks: [],
     ball: { st: 'kick', x: kx, y: ky, sx: kx, sy: ky, lx: ret.x, ly: land, t0: 0, tof: ko ? 2.3 : 1.5, z: 0 }, carrier: null, done: false, los: land, result: null, land };
   def.forEach(u => u.read = 0);
+  if (ko) SND.whistle(); SND.kick(ko ? 0.3 : 0);
   camT = land - viewLen() * 0.35; camY = camT; camXT = aimCamX(ret.x); camX = camXT;
   tip(ko ? 'Kickoff! Catch it, then hold and slide to run' : 'Punt return. Fair catch, or run it back');
   btns(); scoreBar();
@@ -892,6 +901,7 @@ function playOpp(msg, then) {
   if (D.kind === 'to') { last.cap = Math.random() < 0.6 ? 'Intercepted! Your ball' : 'Fumble! You recover'; last.inc = false; }
   if (D.kind === 'fg') last.after = 'Field goal is good';
   if (D.kind === 'punt') last.after = `${op.abbr} punts`;
+  last.res = D.kind;
   const mid = W / 2, mk = (role, who, side) => makeUnit(role, who || op.QB, mid, 50, side);
   const off = [].concat(op.OL.slice(0, 5).map(w => mk('OL', w, 'd')), [mk('QB', op.QB, 'd'), mk('RB', op.RB[0], 'd'), mk('WR', op.WR[0] || op.TE[0], 'd'), mk('WR', op.WR[1] || op.WR[0], 'd'), mk('TE', op.TE[0] || op.WR[0], 'd')]);
   const def = [].concat(me.DL.slice(0, 4).map(w => makeUnit('DL', w || me.LB[0], mid, 50, 'o')), me.LB.slice(0, 3).map(w => makeUnit('LB', w || me.DL[0], mid, 50, 'o')), me.DB.slice(0, 4).map(w => makeUnit('DB', w || me.LB[0], mid, 50, 'o')));
@@ -913,6 +923,7 @@ function oppNext() {
   const L = 100 - st.from; P.los = L; oppForm(L);
   const T = OPP.their; st.car = st.pass ? (Math.random() < 0.5 ? T[7] : T[8]) : T[6]; P.ball.x = T[5].x; P.ball.y = T[5].y; P.carrier = null;
   camT = L - viewLen() * 0.7; camXT = aimCamX(W / 2);
+  SND.snap(0.6);
 }
 function oppStep(dt) {
   if (!OPP || !P || !P.opp) return;
@@ -927,47 +938,79 @@ function oppStep(dt) {
   else if (st.inc) { B.z = 0; P.carrier = null; }
   else { P.carrier = c; B.x = c.x; B.y = c.y; B.z = 0; }
   camT = Math.min(camT, B.y - viewLen() * 0.55);
-  if (OPP.t > 0.5 && !st.shown) { st.shown = true; flash(st.cap, 1100); SND.whistle(); }
-  if (OPP.t > T + 0.45) { if (st.after) { flash(st.after, 1100); st.after = null; OPP.t = T - 0.2; } else oppNext(); }
+  if (OPP.t > 0.5 && !st.shown) { st.shown = true; flash(st.cap, 1100); }
+  if (OPP.t >= T && !st.ended) { st.ended = true; oppSound(st); }
+  if (OPP.t > T + 0.45) { if (st.after) { flash(st.after, 1100); st.after = null; OPP.t = T - 0.2; if (st.res === 'fg') { SND.kick(0, 0.7); SND.groan(0.5); } else SND.kick(0, 0.7); } else oppNext(); }
+}
+// how a play of theirs ends: a light hit, then one soft whistle and the crowd's reaction when the drive is over
+function oppSound(st) {
+  if (!st.inc) SND.hit(0.5);
+  if (st.res === 'td') SND.groan();
+  else if (st.res === 'to') SND.cheer();
+  if (st.res === 'td' || st.res === 'to') SND.whistle(0.6);
 }
 function oppEnd() { const t = OPP && OPP.then; if (OPP) { GS.them += OPP.pts; scoreBar(); } OPP = null; P = null; tip(''); if (t) t(); }
-function oppSkip() { if (OPP) oppEnd(); }
+function oppSkip() { if (OPP) { SND.hush(); oppEnd(); } }
 /* ---------- sound: little chiptune effects made in code (no audio files) ---------- */
+GameSound.carryOldMute();
 const SND = (() => {
-  let ac = null, on = true;
-  try { on = localStorage.getItem('gg-arcade-sound') !== '0'; } catch (e) {}
-  const ctx = () => { if (!on) return null; if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } } if (ac.state === 'suspended') ac.resume(); return ac; };
-  const tone = (f, dur, type, vol, slide, delay) => { const a = ctx(); if (!a) return; const t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
+  // n counts the sounds made, so a button only clicks when nothing else did
+  let ac = null, out = null, n = 0; const timers = new Set(), last = {};
+  const ctx = () => { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } } if (ac.state === 'suspended' && !document.hidden) ac.resume(); return ac; };
+  // everything goes into the band's effects channel: one switch, one volume, one limiter
+  const dest = () => { if (!BAND.on.fx || document.hidden || !ctx()) return null; const to = BAND.input(); if (!to) return null; if (!out) { out = ac.createGain(); out.gain.value = 1.1; /* with the channel's 0.9 and the 0.7 after the limiter, still under the old straight-to-speaker level */out.connect(to); } return out; };
+  const tone = (f, dur, type, vol, slide, delay) => { const to = dest(); if (!to) return; const a = ac, t = a.currentTime + (delay || 0), o = a.createOscillator(), g = a.createGain();
     o.type = type || 'square'; o.frequency.setValueAtTime(f, t); if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f * slide), t + dur);
-    g.gain.setValueAtTime(vol || 0.08, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.02); };
+    g.gain.setValueAtTime(vol || 0.08, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g); g.connect(to); o.start(t); o.stop(t + dur + 0.02); };
   let nbuf = null;
-  const noise = (dur, vol, freq, delay, swell) => { const a = ctx(); if (!a) return; if (!nbuf) { nbuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const noise = (dur, vol, freq, delay, swell) => { const to = dest(); if (!to) return; const a = ac; if (!nbuf) { nbuf = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
     const t = a.currentTime + (delay || 0), s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); s.buffer = nbuf; s.loop = true; f.type = 'bandpass'; f.frequency.value = freq || 1200; f.Q.value = 0.8;
     if (swell) { g.gain.setValueAtTime(0.0008, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.35); } else g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0008, t + dur); s.connect(f); f.connect(g); g.connect(a.destination); s.start(t); s.stop(t + dur + 0.05); };
-  return {
-    get on() { return on; },
-    toggle() { on = !on; try { localStorage.setItem('gg-arcade-sound', on ? '1' : '0'); } catch (e) {} if (on) ctx(); return on; },
-    unlock() { ctx(); }, ctx,
-    snap() { noise(0.06, 0.12, 900); tone(140, 0.08, 'square', 0.05, 0.6); },
+    g.gain.exponentialRampToValueAtTime(0.0008, t + dur); s.connect(f); f.connect(g); g.connect(to); s.start(t); s.stop(t + dur + 0.05); };
+  // a sound repeated quickly gets a slightly different pitch and level (never louder)
+  const vary = name => { const now = Date.now(), quick = now - (last[name] || 0) < 1500; last[name] = now; return quick ? [0.97 + Math.random() * 0.06, 0.88 + Math.random() * 0.12] : [1, 1]; };
+  const whistle = (v = 1, at = 0) => { const [p, q] = vary('whistle'); tone(2600 * p, 0.32, 'sine', 0.06 * v * q, 1.04, at); tone(2650 * p, 0.32, 'sine', 0.03 * v * q, 0.97, at); };
+  const cheer = (at = 0) => { noise(1.6, 0.09, 1400, at, true); noise(1.6, 0.05, 700, at + 0.1, true); };
+  const sounds = {
+    snap(v = 1) { noise(0.06, 0.12 * v, 900); tone(140, 0.08, 'square', 0.05 * v, 0.6); },
     throw() { noise(0.25, 0.05, 2400, 0, true); },
     catch() { tone(660, 0.07, 'square', 0.07); tone(990, 0.1, 'square', 0.07, 1, 0.07); },
-    hit() { noise(0.14, 0.22, 300); tone(90, 0.14, 'triangle', 0.15, 0.5); },
-    whistle() { tone(2600, 0.32, 'sine', 0.06, 1.04); tone(2650, 0.32, 'sine', 0.03, 0.97); },
+    hit(v = 1) { const [p, q] = vary('hit'); noise(0.14, 0.22 * v * q, 300 * p); tone(90 * p, 0.14, 'triangle', 0.15 * v * q, 0.5); },
+    whistle,
+    // halftime is two blows, the end of the game three
+    blows(k) { for (let i = 0; i < k; i++) whistle(1, i * 0.42); },
     juke() { tone(520, 0.05, 'square', 0.05, 1.6); },
-    kick() { tone(120, 0.12, 'triangle', 0.2, 0.4); noise(0.08, 0.15, 600); },
-    cheer() { noise(1.6, 0.09, 1400, 0, true); noise(1.6, 0.05, 700, 0.1, true); },
-    groan() { tone(330, 0.5, 'sawtooth', 0.04, 0.6); noise(0.9, 0.04, 500, 0, true); },
-    td() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, 'square', 0.07, 1, i * 0.11)); tone(1047, 0.45, 'square', 0.06, 1, 0.44); this.cheer(); },
+    kick(at = 0, v = 1) { tone(120, 0.12, 'triangle', 0.2 * v, 0.4, at); noise(0.08, 0.15 * v, 600, at); },
+    cheer,
+    groan(at = 0) { tone(330, 0.5, 'sawtooth', 0.04, 0.6, at); noise(0.9, 0.04, 500, at, true); },
+    td() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, 'square', 0.07, 1, i * 0.11)); tone(1047, 0.45, 'square', 0.06, 1, 0.44); cheer(); BAND.duck(1.8); },
     first() { tone(784, 0.08, 'square', 0.05); tone(1175, 0.12, 'square', 0.05, 1, 0.08); },
-    bad() { tone(392, 0.14, 'square', 0.06); tone(262, 0.3, 'square', 0.06, 0.9, 0.14); }
+    bad() { tone(392, 0.14, 'square', 0.06); tone(262, 0.3, 'square', 0.06, 0.9, 0.14); },
+    tap() { const [p, q] = vary('tap'); noise(0.03, 0.05 * q, 2200 * p); }
   };
+  const api = {
+    get n() { return n; },
+    unlock() { ctx(); }, ctx,
+    // a sound that waits a moment, which hush() can still call off
+    later(fn, ms) { const id = setTimeout(() => { timers.delete(id); fn(); }, ms); timers.add(id); },
+    // stop everything waiting or ringing, so it doesn't carry over to the next screen
+    hush() { timers.forEach(clearTimeout); timers.clear(); if (!out) return; const o = out; out = null; o.gain.setTargetAtTime(0, ac.currentTime, 0.02); setTimeout(() => o.disconnect(), 150); }
+  };
+  for (const k in sounds) api[k] = (...args) => { n++; sounds[k](...args); };
+  return api;
 })();
 /* ---------- music: the stadium during play, the band at halftime and at the end ---------- */
 const BAND = GameSound.createSound({ key: 'gg', songs: GameSound.SONGS, fx: {}, musicLevel: 0.6, context: () => SND.ctx() });
 let bandTune = 'stadium';
-function band(n) { bandTune = n || bandTune; BAND.level(bandTune === 'fight' ? 0.38 : 0.6); BAND.music(SND.on ? bandTune : null); }
+function band(n) { bandTune = n || bandTune; BAND.level(bandTune === 'fight' ? 0.38 : 0.6); BAND.music(bandTune); }
 band();
+// the Music and Sound effects switches, the same two settings as the GM screens
+function sndIcon() {
+  document.querySelectorAll('#snd button').forEach(b => { const on = BAND.on[b.dataset.snd];
+    b.setAttribute('aria-pressed', String(on)); b.innerHTML = `<b>${b.dataset.snd === 'music' ? '♪ Music' : 'Effects'}</b><span>${on ? 'ON' : 'OFF'}</span>`; });
+}
+sndIcon();
+for (const ev of ['pageshow', 'storage']) window.addEventListener(ev, () => { BAND.sync(); sndIcon(); });
 /* ---------- weather on the field ---------- */
 let WX = { k: 'clear' }, WXE = { spd: 1, drop: 0, fum: 0, acc: 1 }, WXP = [];
 function setWeather() {
@@ -1012,7 +1055,7 @@ function useClock(sec) {
 }
 function nextQuarter() { GS.q++; GS.clock = GS.qLen; GS.runCap = 15; if (GS.q === 3) { GS.to = 3; } flash(`Start of the ${QNAME[GS.q - 1].toLowerCase()} quarter`, 1200); }
 function halftime() {
-  GS.q = 3; GS.clock = GS.qLen; GS.to = 3; GS.running = false; P = null; scoreBar(); band('fight');
+  GS.q = 3; GS.clock = GS.qLen; GS.to = 3; GS.running = false; P = null; scoreBar(); band('fight'); SND.blows(2);
   sheet(`<h3>Halftime</h3><p style="font-family:var(--display);font-size:22px;margin:2px 0 8px">${esc(me.abbr)} ${GS.my}, ${esc(op.abbr)} ${GS.them}</p><p>${esc(op.city)} get the ball to start the second half.</p><div class="row"><button class="big" data-act="half2">Start the second half</button></div>`);
 }
 function stopClock() { if (!GS || !GS.running || GS.to <= 0) return; GS.to--; GS.running = false; flash(`Timeout · ${GS.to} left`, 1000); if (P && P.pick) previewOpt(); }
@@ -1053,6 +1096,7 @@ function simOpp(how, spot) {
 }
 function finish(last) {
   GS.over = true; band('fight'); scoreBar(); P = null; $('#pcard').style.display = 'none';
+  SND.blows(3); if (GS.my > GS.them) SND.cheer(1.2); else if (GS.my < GS.them) SND.groan(1.2);
   const S2 = Object.values(GS.stats);
   const qb = S2.find(s => s.pa), rush = S2.filter(s => s.ra).sort((a, b) => b.ry - a.ry), rec = S2.filter(s => s.rc).sort((a, b) => b.rcy - a.rcy);
   const won = GS.my > GS.them ? 'You win!' : GS.my < GS.them ? 'You lose' : 'Tie game';
@@ -1092,10 +1136,16 @@ function btns() {
   if (P && !P.done && P.carrier) h += '<button class="big alt" data-act="dive">Dive</button>';
   b.innerHTML = h;
 }
-function sndIcon() { const b = document.getElementById('sndb'); if (b) b.textContent = SND.on ? '\u{1F50A}' : '\u{1F507}'; }
 document.addEventListener('click', e => {
-  if (e.target.id === 'sndb') { SND.toggle(); sndIcon(); band(); return; }
+  const sw = e.target.closest('[data-snd]');
+  if (sw) { BAND.toggle(sw.dataset.snd); sndIcon(); if (sw.dataset.snd === 'fx') SND.tap(); return; }
   SND.unlock();
+  // a button that makes no sound of its own gets a soft click
+  const btn = e.target.closest('[data-act]'), before = SND.n;
+  press(e);
+  if (btn && SND.n === before) SND.tap();
+});
+function press(e) {
   const pl = e.target.closest('[data-play]');
   if (pl) { const p = PLAYS.find(x => x.id === pl.dataset.play); GS.opts = [{ p, s: 1 }]; GS.oi = 0; previewOpt(); snapPlay(); return; }
   const a = e.target.closest('[data-act]'); if (!a) return;
@@ -1111,7 +1161,7 @@ document.addEventListener('click', e => {
   else if (k === 'dive') dive();
   else if (k === 'simdrive') { sheet(''); $('#pcard').style.display = 'none'; if (P) P.pick = false; simDrive(); }
   else if (k === 'gofor') { sheet(''); showPlays(); }
-  else if (k === 'punt') { sheet(''); const gross = Math.round(rnd(38, 52)), land = GS.y + gross; let txt, spot; if (land >= 100) { spot = 20; txt = `Punt ${gross} yards into the end zone: touchback`; } else { const fc = land > 88 || Math.random() < 0.3, ret = fc ? 0 : Math.max(0, Math.round(rnd(-2, 14) + (op.avg('DB') - 65) * 0.1)); spot = clamp(100 - land + ret, 1, 60); txt = fc ? `Punt ${gross} yards, fair catch at the ${Math.round(100 - land)}` : `Punt ${gross} yards, returned ${ret}`; } flash(txt, 1500); setTimeout(() => endDrive('punt', spot), 1500); }
+  else if (k === 'punt') { sheet(''); SND.kick(); const gross = Math.round(rnd(38, 52)), land = GS.y + gross; let txt, spot; if (land >= 100) { spot = 20; txt = `Punt ${gross} yards into the end zone: touchback`; } else { const fc = land > 88 || Math.random() < 0.3, ret = fc ? 0 : Math.max(0, Math.round(rnd(-2, 14) + (op.avg('DB') - 65) * 0.1)); spot = clamp(100 - land + ret, 1, 60); txt = fc ? `Punt ${gross} yards, fair catch at the ${Math.round(100 - land)}` : `Punt ${gross} yards, returned ${ret}`; } flash(txt, 1500); setTimeout(() => endDrive('punt', spot), 1500); }
   else if (k === 'fg') { sheet(''); kickMeter(`${Math.round(GS.fgDist)}-yard field goal · ${esc(me.K.name)}`, GS.pFG, GS.fgDist, (good, m, r) => { flash(good ? `${Math.round(GS.fgDist)}-yard field goal is good!` : r && r.short ? 'Field goal no good: short' : `Field goal no good: wide ${m < 0.5 ? 'left' : 'right'}`, 900); if (good) GS.my += 3; scoreBar(); setTimeout(() => endDrive(good ? 'score' : 'downs', good ? 0 : GS.y), 900); }); }
   else if (k === 'pat') { sheet(''); kickPAT(); }
   else if (k === 'two') { sheet(''); GS.goal2 = true; GS.y = 98; GS.down = 1; GS.togo = 2; scoreBar(); showPlays(); }
@@ -1119,7 +1169,7 @@ document.addEventListener('click', e => {
   else if (k === 'again') newGame(me.id, op.id, GS.n);
   else if (k === 'setup') setup();
   else if (k === 'start') { const a1 = +$('#selA').value, b1 = +$('#selB').value, n = +$('#selN').value; if (a1 === b1) { flash('Pick two different teams', 1200); return; } sheet(''); showMatchup(a1, b1, n); }
-});
+}
 
 /* ---------- drawing ---------- */
 // uniforms by franchise: [jersey, helmet, pants, numbers, trim]. The visitors wear white.
@@ -1728,6 +1778,7 @@ function showMatchup(a1, b1, n) {
   const sw = k => { const kk = kitFor(A, k); return `<span class="sw" style="display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px;background:${kk.j};border:2px solid ${kk.t}"></span>`; };
   if (!MATCH) { MATCH = document.createElement('div'); MATCH.className = 'arc-match'; document.body.appendChild(MATCH);
     MATCH.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+      if (k !== 'go') SND.tap(); // Kick off has the whistle and the boot
       if (k === 'go') { MATCH.remove(); MATCH = null; newGame(MATCH_ARGS[0], MATCH_ARGS[1], MATCH_ARGS[2]); return; }
       if (k === 'back') { MATCH.remove(); MATCH = null; setup(); return; }
       KIT = k; showMatchup(MATCH_ARGS[0], MATCH_ARGS[1], MATCH_ARGS[2]); }); }
@@ -1743,14 +1794,14 @@ let MATCH_ARGS = null;
 
 /* ---------- setup ---------- */
 function setup() {
-  GS = null; P = null; tip(''); btns();
+  SND.hush(); band('stadium'); GS = null; P = null; tip(''); btns();
   const ng = L.phase && G.nextGame ? G.nextGame(L) : null;
   const myId = L.user, opId = ng ? (ng.h === L.user ? ng.a : ng.h) : (L.teams.find(t => t.id !== L.user) || {}).id;
   const opts = sel => L.teams.slice().sort((a, b) => (a.city + a.name).localeCompare(b.city + b.name)).map(t => `<option value="${t.id}"${t.id === sel ? ' selected' : ''}>${esc(t.city + ' ' + t.name)}</option>`).join('');
   $('#tA').innerHTML = esc(L.teams[myId].abbr); $('#tB').innerHTML = esc(L.teams[opId].abbr); $('#mid').innerHTML = `<b>Play the Game</b>${L.year} · preview`;
   sheet(`<div class="setup"><div><h3>Play the Game · preview</h3>
     <p>${demo ? 'No saved league on this device, so this uses a sample league with made-up players.' : `Using your saved ${L.year} league: real players and ratings.`} You play offense; their drives are simulated against your defense.</p>
-    <p class="note"><b>The clock:</b> four quarters on a game clock. It runs during plays and keeps running while you pick the next play (up to 15 seconds), unless the last play stopped it (incomplete, out of bounds, a score, a turnover). Tap <b>Stop clock</b> to use one of your 3 timeouts each half. Their drives use clock too, and they get the ball to start the second half. Weather from your league (rain, snow, wind) shows on the field and makes the ball harder to hold and throw. The speaker button turns sound on and off. <b>Calling plays:</b> each down you get three plays that fit your coach's scheme, with the routes drawn on the field. Tap Change play to see the next one, then tap the field to snap. <b>Passing:</b> after the snap, touch anywhere and pull back to the left like a slingshot, then let go. The ball flies the opposite way; pull farther to throw farther, pull up or down to aim across the field. <b>Running:</b> your runner always runs straight ahead at his own speed (faster players run faster). Slide your finger up or down to move him across the field, tap to juke, swipe right to dive forward and go down, swipe left to slide feet first. On a pass play, <b>QB run</b> takes off with your quarterback. Every player plays to his position ratings: a quarterback's arm strength sets how far and fast he throws and his accuracy how close it lands, receivers' speed and route running get them open and their hands catch it, backs' elusiveness makes jukes work, linemen's blocking and pass rush decide the line, and tacklers bring runners down. <b>Kicks:</b> you return kickoffs and punts (fair catch or take a knee while the ball is in the air); for field goals and extra points, hold your finger down to fill the power bar, slide up or down to aim, and let go to kick. Red on the bar is too short to reach the posts; your kicker's leg sets his range and his accuracy how straight it flies.</p></div><div>
+    <p class="note"><b>The clock:</b> four quarters on a game clock. It runs during plays and keeps running while you pick the next play (up to 15 seconds), unless the last play stopped it (incomplete, out of bounds, a score, a turnover). Tap <b>Stop clock</b> to use one of your 3 timeouts each half. Their drives use clock too, and they get the ball to start the second half. Weather from your league (rain, snow, wind) shows on the field and makes the ball harder to hold and throw. The <b>Music</b> and <b>Effects</b> buttons at the top right turn each on or off (the same two settings as in the front office). <b>Calling plays:</b> each down you get three plays that fit your coach's scheme, with the routes drawn on the field. Tap Change play to see the next one, then tap the field to snap. <b>Passing:</b> after the snap, touch anywhere and pull back to the left like a slingshot, then let go. The ball flies the opposite way; pull farther to throw farther, pull up or down to aim across the field. <b>Running:</b> your runner always runs straight ahead at his own speed (faster players run faster). Slide your finger up or down to move him across the field, tap to juke, swipe right to dive forward and go down, swipe left to slide feet first. On a pass play, <b>QB run</b> takes off with your quarterback. Every player plays to his position ratings: a quarterback's arm strength sets how far and fast he throws and his accuracy how close it lands, receivers' speed and route running get them open and their hands catch it, backs' elusiveness makes jukes work, linemen's blocking and pass rush decide the line, and tacklers bring runners down. <b>Kicks:</b> you return kickoffs and punts (fair catch or take a knee while the ball is in the air); for field goals and extra points, hold your finger down to fill the power bar, slide up or down to aim, and let go to kick. Red on the bar is too short to reach the posts; your kicker's leg sets his range and his accuracy how straight it flies.</p></div><div>
     <label class="f">Your team</label><select id="selA">${opts(myId)}</select>
     <label class="f">Opponent</label><select id="selB">${opts(opId)}</select>
     <label class="f">Length</label><select id="selN"><option value="3">Short (3-minute quarters)</option><option value="5" selected>Standard (5-minute quarters)</option><option value="8">Long (8-minute quarters)</option></select>
