@@ -3983,6 +3983,278 @@ function wxEffect(L, wx, tid) {
 }
 function wxText(wx) { if (!wx) return ''; return wx.k === 'dome' ? 'Indoors' : `${WX_NAME[wx.k]}${wx.t != null ? ', ' + wx.t + '°F' : ''}`; }
 
+/* ---------- stadium, field and weather history ---------- */
+// Not used by play or screens yet; STADIUMS above still drives both.
+//
+// venue(L, tid, year)  -> { name, city, metro, roof: 'out'|'dome'|'retr', surface: 'grass'|'turf', turf, since, also, generic }
+//   year defaults to L.year. `turf` is the kind where a source names it, else null. `since` is the first season at this home.
+//   `also` lists other grounds used for several "home" games that season: [{ name, city, metro, roof, surface, note }].
+// weekMonth(year, week) -> month 1-12. Week 1 is about Sept 8 (Sept 18 before 1978), 7 days a week; playoff weeks count on
+//   from the last regular week (games + round); week 0 or less is August. Approximate: byes and strikes are ignored.
+// climate(city, month) -> { hi, lo (°F), wind (mph), rain, snow, sleet, ice (chance per day, 0-1), estimated: [fields] }
+//   city is venue().metro or any team city. Months 8-12, 1, 2 are stored; others use the nearest. Roofs are not applied.
+//   Usual call: const v = venue(L, g.h); climate(v.metro, weekMonth(L.year, L.week))
+//
+// Real grass under a roof (every case found): Glendale (State Farm Stadium) 2006 on; Houston (Reliant/NRG) 2002-2014;
+//   Las Vegas (Allegiant Stadium) 2020 on. Texas Stadium's open-centre roof counts as 'out' (it had turf anyway).
+//
+// Sources (web search, Jan 2027): Wikipedia stadium, team-season and "Chronology of home stadiums" pages; Pro-Football-Reference
+//   stadium pages; team sites (Bills, Titans, Colts, Panthers, Packers, Seahawks, Rams, Vikings); NFL.com; ESPN; CBS.
+// Not listed as homes because they were one-off games: Chargers at Tempe 2003, 49ers at Stanford 1989, Vikings 2010
+//   (Detroit, then the Gophers' stadium), Bills at Detroit 2022, and London / Mexico / other neutral-site games.
+//
+// VENUES id: [city, roof, name or [[year, name]], surface or [[year, surface, turf kind]]]
+// "unconfirmed" = no source found for the surface; the value is the likely one.
+// A single name means no rename during its NFL years was found. Name history not sourced either way: Baltimore Memorial,
+// Milwaukee County, Orange Bowl, Champaign, LSU, Liberty Bowl, Metropolitan, Yankee, Yale, Harvard, Franklin, Kezar, Kingdome,
+// Alamodome, Georgia Dome. Renames outside the NFL years (TCF Bank, Husky) and CMGI Field (May-Aug 2002) are left out.
+const VENUES = {
+  busch: ['St. Louis', 'out', [[1970, 'Busch Memorial Stadium'], [1982, 'Busch Stadium']],[[1970, 'turf', 'AstroTurf'], [1996, 'grass']]], // 1970 conversion inferred from one source; 1996 from a fan forum
+  sunDevil: ['Tempe', 'out', 'Sun Devil Stadium', 'grass'],
+  glendale: ['Glendale', 'retr', [[2006, 'University of Phoenix Stadium'], [2018, 'State Farm Stadium']], 'grass'], // renamed Sept 4, 2018 (azcardinals.com)
+  atlFulton: ['Atlanta', 'out', [[1970, 'Atlanta Stadium'], [1975, 'Atlanta-Fulton County Stadium']], 'grass'], // fan wikis say 1976 for the rename
+  gaDome: ['Atlanta', 'dome', 'Georgia Dome', [[1992, 'turf', 'AstroTurf'], [2003, 'turf', 'FieldTurf']]],
+  mercedes: ['Atlanta', 'retr', 'Mercedes-Benz Stadium', 'turf'],
+  balMemorial: ['Baltimore', 'out', 'Memorial Stadium', 'grass'],
+  ravens: ['Baltimore', 'out', [[1998, 'Ravens Stadium at Camden Yards'], [1999, 'PSINet Stadium'], [2002, 'Ravens Stadium'], [2003, 'M&T Bank Stadium']], [[1998, 'grass'], [2003, 'turf', 'Sportexe Momentum'], [2016, 'grass']]],
+  warMemorial: ['Buffalo', 'out', 'War Memorial Stadium', 'grass'], // unconfirmed
+  rich: ['Orchard Park', 'out', [[1973, 'Rich Stadium'], [1998, 'Ralph Wilson Stadium'], [2016, 'New Era Field'], [2020, 'Bills Stadium'], [2021, 'Highmark Stadium']], [[1973, 'turf', 'AstroTurf'], [2003, 'turf', 'AstroPlay'], [2011, 'turf', 'A-Turf Titan']]],
+  highmark: ['Orchard Park', 'out', 'Highmark Stadium', 'grass'],
+  clemson: ['Clemson', 'out', 'Memorial Stadium (Clemson)', 'grass'], // 1995 surface unconfirmed
+  charlotte: ['Charlotte', 'out', [[1996, 'Ericsson Stadium'], [2004, 'Bank of America Stadium']], [[1996, 'grass'], [2021, 'turf', 'FieldTurf']]],
+  wrigley: ['Chicago', 'out', 'Wrigley Field', 'grass'], // unconfirmed
+  soldier: ['Chicago', 'out', 'Soldier Field', [[1971, 'turf', 'AstroTurf'], [1988, 'grass']]],
+  champaign: ['Champaign', 'out', 'Memorial Stadium (Champaign)', [[2001, 'turf', 'AstroPlay']]],
+  riverfront: ['Cincinnati', 'out', [[1970, 'Riverfront Stadium'], [1996, 'Cinergy Field']], [[1970, 'turf', 'AstroTurf'], [2001, 'grass']]],
+  paycor: ['Cincinnati', 'out', [[2000, 'Paul Brown Stadium'], [2022, 'Paycor Stadium']], [[2000, 'grass'], [2004, 'turf', 'FieldTurf'], [2024, 'turf', 'FieldTurf CORE']]],
+  cleMuni: ['Cleveland', 'out', 'Cleveland Municipal Stadium', 'grass'],
+  browns: ['Cleveland', 'out', [[1999, 'Cleveland Browns Stadium'], [2013, 'FirstEnergy Stadium'], [2023, 'Cleveland Browns Stadium'], [2024, 'Huntington Bank Field']], 'grass'], // sources differ on rename years
+  rca: ['Indianapolis', 'dome', [[1984, 'Hoosier Dome'], [1994, 'RCA Dome']], [[1984, 'turf', 'AstroTurf'], [2005, 'turf', 'FieldTurf']]],
+  lucas: ['Indianapolis', 'retr', 'Lucas Oil Stadium', [[2008, 'turf', 'FieldTurf'], [2024, 'turf', 'Hellas Matrix']]],
+  cottonBowl: ['Dallas', 'out', 'Cotton Bowl', [[1970, 'turf', 'AstroTurf']]],
+  texas: ['Irving', 'out', 'Texas Stadium', [[1971, 'turf', 'Texas Turf'], [1996, 'turf', 'AstroTurf'], [2002, 'turf', 'RealGrass']]], // RealGrass is a brand of artificial turf
+  att: ['Arlington', 'retr', [[2009, 'Cowboys Stadium'], [2013, 'AT&T Stadium']], 'turf'],
+  mileHigh: ['Denver', 'out', 'Mile High Stadium', 'grass'], // sources thin
+  empower: ['Denver', 'out', [[2001, 'Invesco Field at Mile High'], [2011, 'Sports Authority Field at Mile High'], [2018, 'Broncos Stadium at Mile High'], [2019, 'Empower Field at Mile High']], 'grass'], // one source claims turf 2001-2015; others disagree
+  tiger: ['Detroit', 'out', 'Tiger Stadium', 'grass'],
+  silverdome: ['Pontiac', 'dome', [[1975, 'Pontiac Metropolitan Stadium'], [1976, 'Pontiac Silverdome']],[[1975, 'turf', 'AstroTurf']]],
+  ford: ['Detroit', 'dome', 'Ford Field', [[2002, 'turf', 'FieldTurf']]],
+  lambeau: ['Green Bay', 'out', 'Lambeau Field', 'grass'], // reinforced hybrid grass from 2007
+  milwaukee: ['Milwaukee', 'out', 'Milwaukee County Stadium', 'grass'], // unconfirmed
+  astrodome: ['Houston', 'dome', 'Astrodome', [[1966, 'turf', 'AstroTurf']]],
+  nrg: ['Houston', 'retr', [[2002, 'Reliant Stadium'], [2014, 'NRG Stadium'], [2026, 'Reliant Stadium']], [[2002, 'grass'], [2015, 'turf']]], // 2026 rename: NRG's release, ABC13, Axios
+  liberty: ['Memphis', 'out', 'Liberty Bowl Memorial Stadium', 'grass'],
+  vanderbilt: ['Nashville', 'out', 'Vanderbilt Stadium', [[1970, 'turf', 'AstroTurf']]],
+  nissan: ['Nashville', 'out', [[1999, 'Adelphia Coliseum'], [2002, 'The Coliseum'], [2006, 'LP Field'], [2015, 'Nissan Stadium']], [[1999, 'grass'], [2023, 'turf', 'Matrix Helix']]], // sources differ by a year on renames
+  newNissan: ['Nashville', 'dome', 'New Nissan Stadium', 'turf'], // announced for 2027
+  everbank: ['Jacksonville', 'out', [[1995, 'Jacksonville Municipal Stadium'], [1997, 'Alltel Stadium'], [2007, 'Jacksonville Municipal Stadium'], [2010, 'EverBank Field'], [2018, 'TIAA Bank Field'], [2023, 'EverBank Stadium']], 'grass'], // sources differ on rename years
+  campingWorld: ['Orlando', 'out', 'Camping World Stadium', 'turf'], // surface after the 2027 renovation unconfirmed; the naming deal has expired, so a new name is possible
+  kcMunicipal: ['Kansas City', 'out', 'Municipal Stadium', 'grass'], // unconfirmed
+  arrowhead: ['Kansas City', 'out', [[1972, 'Arrowhead Stadium'], [2021, 'GEHA Field at Arrowhead Stadium'], [2026, 'Arrowhead Stadium']],[[1972, 'turf', 'AstroTurf'], [1994, 'grass']]], // one source calls the turf TartanTurf
+  // SABR naming history and Wikipedia. Baseball-Reference starts McAfee in 2005. McAfee ended during the 2008 football season
+  // (Sept 19 per Wikipedia, October per SABR). O.co began as Overstock.com Coliseum.
+  oakland: ['Oakland', 'out', [[1970, 'Oakland-Alameda County Coliseum'], [1998, 'Network Associates Coliseum'], [2004, 'McAfee Coliseum'], [2008, 'Oakland-Alameda County Coliseum'], [2011, 'O.co Coliseum'], [2016, 'Oakland Coliseum'], [2019, 'RingCentral Coliseum']], 'grass'],
+  // the field alone was "United Airlines Field" from Aug 2019; the stadium kept its name
+  coliseum:['Los Angeles', 'out', 'Los Angeles Memorial Coliseum', 'grass'],
+  allegiant: ['Las Vegas', 'dome', 'Allegiant Stadium', 'grass'],
+  sanDiego: ['San Diego', 'out', [[1970, 'San Diego Stadium'], [1981, 'Jack Murphy Stadium'], [1997, 'Qualcomm Stadium']], 'grass'], // thinly sourced
+  carson: ['Carson', 'out', [[2017, 'StubHub Center'], [2019, 'Dignity Health Sports Park']], 'grass'], // 2019 rename year unconfirmed
+  sofi: ['Inglewood', 'dome', 'SoFi Stadium', [[2020, 'turf', 'Hellas Matrix Helix']]], // open-sided fixed roof
+  anaheim: ['Anaheim', 'out', 'Anaheim Stadium', 'grass'],
+  stlDome: ['St. Louis', 'dome', [[1995, 'Trans World Dome'], [2002, 'Edward Jones Dome']], [[1995, 'turf', 'AstroTurf'], [2005, 'turf', 'FieldTurf']]],
+  orange: ['Miami', 'out', 'Orange Bowl', [[1970, 'turf', 'Poly-Turf'], [1976, 'grass']]],
+  hardRock: ['Miami Gardens', 'out', [[1987, 'Joe Robbie Stadium'], [1996, 'Pro Player Stadium'], [2005, 'Dolphins Stadium'], [2006, 'Dolphin Stadium'], [2009, 'Land Shark Stadium'], [2010, 'Sun Life Stadium'], [2016, 'Hard Rock Stadium']], 'grass'],
+  metStadium: ['Bloomington', 'out', 'Metropolitan Stadium', 'grass'],
+  // the field alone was "Mall of America Field" from Oct 2009 through 2013; the stadium kept its name
+  metrodome:['Minneapolis', 'dome', 'Hubert H. Humphrey Metrodome', [[1982, 'turf', 'SuperTurf'], [1987, 'turf', 'AstroTurf'], [2004, 'turf', 'FieldTurf']]], // later synthetic swaps conflict between sources
+  tcf: ['Minneapolis', 'out', 'TCF Bank Stadium', 'turf'], // turf kind unconfirmed
+  usBank: ['Minneapolis', 'dome', 'U.S. Bank Stadium', 'turf'],
+  harvard: ['Cambridge', 'out', 'Harvard Stadium', 'grass'],
+  foxboro: ['Foxborough', 'out', [[1971, 'Schaefer Stadium'], [1983, 'Sullivan Stadium'], [1990, 'Foxboro Stadium']], [[1971, 'turf', 'Poly-Turf'], [1977, 'turf', 'AstroTurf'], [1991, 'grass']]], // one source says AstroTurf from 1971
+  gillette: ['Foxborough', 'out', 'Gillette Stadium', [[2002, 'grass'], [2006, 'turf', 'FieldTurf']]], // switched mid-season 2006
+  tulane: ['New Orleans', 'out', 'Tulane Stadium', [[1970, 'grass'], [1971, 'turf', 'Poly-Turf']]],
+  superdome: ['New Orleans', 'dome', [[1975, 'Louisiana Superdome'], [2011, 'Mercedes-Benz Superdome'], [2021, 'Caesars Superdome']],
+    [[1975, 'turf', 'AstroTurf'], [2003, 'turf', 'FieldTurf'], [2006, 'turf', 'Sportexe Momentum'], [2010, 'turf', 'UBU Speed']]], // 'Mardi Grass' AstroTurf; 2003 swap was mid-season (Nov 16), one source says AstroPlay
+  alamodome: ['San Antonio', 'dome', 'Alamodome', 'turf'], // unconfirmed
+  lsu: ['Baton Rouge', 'out', 'Tiger Stadium (LSU)', 'grass'], // unconfirmed
+  yankee: ['New York', 'out', 'Yankee Stadium', 'grass'], // unconfirmed
+  yale: ['New Haven', 'out', 'Yale Bowl', 'grass'], // unconfirmed
+  shea: ['New York', 'out', 'Shea Stadium', 'grass'],
+  giants: ['East Rutherford', 'out', 'Giants Stadium', [[1976, 'turf', 'AstroTurf'], [2000, 'grass'], [2003, 'turf', 'FieldTurf']]],
+  metlife: ['East Rutherford', 'out', [[2010, 'New Meadowlands Stadium'], [2011, 'MetLife Stadium']],[[2010, 'turf', 'UBU'], [2023, 'turf', 'FieldTurf CORE']]],
+  franklin: ['Philadelphia', 'out', 'Franklin Field', [[1969, 'turf', 'AstroTurf']]],
+  vet: ['Philadelphia', 'out', 'Veterans Stadium', [[1971, 'turf', 'AstroTurf'], [2001, 'turf', 'NexTurf']]],
+  linc: ['Philadelphia', 'out', 'Lincoln Financial Field', 'grass'], // hybrid grass
+  threeRivers: ['Pittsburgh', 'out', 'Three Rivers Stadium', [[1970, 'turf', 'Tartan Turf'], [1983, 'turf', 'AstroTurf']]], // another source says 1982
+  heinz: ['Pittsburgh', 'out', [[2001, 'Heinz Field'], [2022, 'Acrisure Stadium']], 'grass'],
+  kezar: ['San Francisco', 'out', 'Kezar Stadium', 'grass'], // unconfirmed
+  candlestick: ['San Francisco', 'out', [[1971, 'Candlestick Park'], [1995, '3Com Park'], [2002, 'San Francisco Stadium at Candlestick Point'], [2004, 'Monster Park'], [2008, 'Candlestick Park']], [[1970, 'turf'], [1979, 'grass']]], // sources differ by a year on renames
+  levis: ['Santa Clara', 'out', "Levi's Stadium", 'grass'],
+  kingdome: ['Seattle', 'dome', 'Kingdome', [[1976, 'turf', 'AstroTurf']]],
+  husky: ['Seattle', 'out', 'Husky Stadium', [[1970, 'turf', 'AstroTurf'], [2000, 'turf', 'FieldTurf']]],
+  lumen: ['Seattle', 'out', [[2002, 'Seahawks Stadium'], [2004, 'Qwest Field'], [2011, 'CenturyLink Field'], [2020, 'Lumen Field']], [[2002, 'turf', 'FieldTurf']]], // 2002 FieldTurf weakly sourced
+  tampa: ['Tampa', 'out', [[1976, 'Tampa Stadium'], [1996, "Houlihan's Stadium"]], 'grass'],
+  rayjay: ['Tampa', 'out', 'Raymond James Stadium', 'grass'],
+  rfk: ['Washington', 'out', 'RFK Stadium', 'grass'], // surface: Wikipedia and a 1985 turf trade article
+  landover: ['Landover', 'out', [[1997, 'Jack Kent Cooke Stadium'], [1999, 'FedExField'], [2024, 'Northwest Stadium']], 'grass']
+};
+// [from season, venue]; the last entry carries on into future seasons.
+const HOMES = {
+  crd: [[1970, 'busch'], [1988, 'sunDevil'], [2006, 'glendale']],
+  atl: [[1970, 'atlFulton'], [1992, 'gaDome'], [2017, 'mercedes']],
+  rav: [[1996, 'balMemorial'], [1998, 'ravens']],
+  buf: [[1970, 'warMemorial'], [1973, 'rich'], [2026, 'highmark']],
+  car: [[1995, 'clemson'], [1996, 'charlotte']],
+  chi: [[1970, 'wrigley'], [1971, 'soldier'], [2002, 'champaign'], [2003, 'soldier']],
+  cin: [[1970, 'riverfront'], [2000, 'paycor']],
+  cle: [[1970, 'cleMuni'], [1999, 'browns']],
+  clt: [[1970, 'balMemorial'], [1984, 'rca'], [2008, 'lucas']],
+  dal: [[1970, 'cottonBowl'], [1971, 'texas'], [2009, 'att']],
+  den: [[1970, 'mileHigh'], [2001, 'empower']],
+  det: [[1970, 'tiger'], [1975, 'silverdome'], [2002, 'ford']],
+  gnb: [[1970, 'lambeau']],
+  htx: [[2002, 'nrg']],
+  oti: [[1970, 'astrodome'], [1997, 'liberty'], [1998, 'vanderbilt'], [1999, 'nissan'], [2027, 'newNissan']],
+  jax: [[1995, 'everbank'], [2027, 'campingWorld'], [2028, 'everbank']],
+  kan: [[1970, 'kcMunicipal'], [1972, 'arrowhead']],
+  rai: [[1970, 'oakland'], [1982, 'coliseum'], [1995, 'oakland'], [2020, 'allegiant']],
+  sdg: [[1970, 'sanDiego'], [2017, 'carson'], [2020, 'sofi']],
+  ram: [[1970, 'coliseum'], [1980, 'anaheim'], [1995, 'stlDome'], [2016, 'coliseum'], [2020, 'sofi']],
+  mia: [[1970, 'orange'], [1987, 'hardRock']],
+  min: [[1970, 'metStadium'], [1982, 'metrodome'], [2014, 'tcf'], [2016, 'usBank']],
+  nwe: [[1970, 'harvard'], [1971, 'foxboro'], [2002, 'gillette']],
+  nor: [[1970, 'tulane'], [1975, 'superdome'], [2005, 'lsu'], [2006, 'superdome']],
+  nyg: [[1970, 'yankee'], [1973, 'yale'], [1975, 'shea'], [1976, 'giants'], [2010, 'metlife']],
+  nyj: [[1970, 'shea'], [1984, 'giants'], [2010, 'metlife']],
+  phi: [[1970, 'franklin'], [1971, 'vet'], [2003, 'linc']],
+  pit: [[1970, 'threeRivers'], [2001, 'heinz']],
+  sfo: [[1970, 'kezar'], [1971, 'candlestick'], [2014, 'levis']],
+  sea: [[1976, 'kingdome'], [2000, 'husky'], [2002, 'lumen']],
+  tam: [[1976, 'tampa'], [1998, 'rayjay']],
+  was: [[1970, 'rfk'], [1997, 'landover']]
+};
+// Seasons split between grounds: 'pfr:year': [[venue, which games]]
+const ALSO = {
+  'ram:1995': [['busch', 'first four home games, before the dome opened Nov 12']],
+  'nor:2005': [['alamodome', 'three home games (Hurricane Katrina)'], ['giants', 'one home game, week 2']],
+  'nyg:1973': [['yankee', 'first two home games']],
+  'dal:1971': [['cottonBowl', 'first two home games, Oct 3 and 11']],
+  'sea:1994': [['husky', 'three regular-season games during Kingdome roof repairs']]
+};
+// Green Bay also played two to four home games a season in Milwaukee through 1994.
+for (let y = 1970; y <= 1994; y++) ALSO['gnb:' + y] = [['milwaukee', 'two to four home games']];
+
+// Aug, Sep, Oct, Nov, Dec, Jan, Feb. [high °F, low °F, days with precipitation, snowfall inches, annual wind mph, ice zone, estimated]
+// Sources: usclimatedata.com (NOAA-based; mixed normal periods) for temperature, wet days and snow; currentresults.com and
+// NOAA CCD reproductions for wind; Wikipedia (Seattle), climate-zone.com, plainclimate.com, extremeweatherwatch.com and
+// climate-data.org fill gaps. Aggregators, not NOAA's own tables: treat as typical values, not exact normals.
+// "estimated" names what no source gave; those numbers are judged from nearby months or cities.
+// Monthly wind, and all sleet and ice chances, are estimates for every city.
+const CLIMATE = {
+  Atlanta: [[89,84,74,64,56,54,58], [71,66,55,44,38,36,39], [10,7,7,8,11,11,10], [0,0,0,0,0,1,0], 9.1, 'S'],
+  Baltimore: [[87,80,68,58,46,42,46], [71,64,52,43,33,29,31], [9,8,8,8,9,9,8], [0,0,0,0.1,2.5,6.4,7.5], 8.7, 'M'],
+  Boston: [[80,73,62,52,42,37,39], [65,58,47,38,29,23,25], [9,9,10,10,11,11,9], [0,0,0,1,9,14,14], 12.3, 'N'],
+  Buffalo: [[79,72,60,48,37,32,33], [62,55,44,34,26,19,20], [10,11,14,14,18,19,16], [0,0,1,8,25,27,18], 11.8, 'N'],
+  Charlotte: [[89,83,73,63,55,52,57], [69,63,50,40,35,32,35], [10,8,7,8,10,10,10], [0,0,0,0,0,2,1], 7.4, 'S'],
+  Chicago: [[82,75,63,48,36,32,36], [66,57,46,34,23,18,21], [9,8,10,11,11,10,8], [0,0,0.4,2,9,11.3,10.7], 10.3, 'L'],
+  Champaign: [[82,77,65,52,38,33,38], [60,55,43,32,22,16,20], [9,9,10,9,10,10,11], [0,0,0,0.9,6.6,6.8,5.8], 10, 'L', 'wind; highs and lows Oct-Dec'],
+  Cincinnati: [[85,79,67,55,44,39,44], [64,57,44,36,27,22,26], [9,9,9,10,11,13,11], [0,0,0.2,0.8,4,7.7,6.7], 9, 'M'],
+  Clemson: [[89,84,74,64,56,53,57], [68,62,50,40,34,33,35], [10,8,7,9,11,10,10], [0,0,0,0,0,1,1], 7, 'S', 'wind'],
+  Cleveland: [[82,76,64,51,40,36,38], [64,57,47,37,28,22,24], [10,10,12,13,15,18,15], [0,0,0,5,12,18,15], 10.5, 'N'],
+  Dallas: [[96,89,78,67,58,57,61], [77,69,58,48,38,37,41], [5,6,6,6,6,7,8], [0,0,0,0,0,1,1], 10.7, 'S', 'wet days Sep-Dec'],
+  Denver: [[88,80,67,55,46,47,47], [57,48,36,26,18,18,19], [9,6,5,6,5,5,6], [0,1,4,7,7,6,8], 8.7, 'S'],
+  Detroit: [[80,73,60,46,35,31,32], [62,55,44,33,24,19,18], [8,9,9,12,13,13,12], [0,0,0,1.9,8.9,14,12.5], 10.2, 'L'],
+  'Green Bay': [[79,72,58,44,31,26,29], [58,50,40,29,18,11,13], [10,10,10,10,11,11,9], [0,0,0,3,13,14,12], 10, 'L', 'wind'],
+  Houston: [[94,89,82,73,66,64,68], [77,73,64,54,48,46,50], [10,10,7,8,10,10,9], [0,0,0,0,0.2,0,0], 7.6, 'T'],
+  Indianapolis: [[84,78,65,52,39,36,40], [64,56,45,35,24,20,24], [8,8,8,10,12,12,10], [0,0,0.1,0.8,6.4,8.8,6], 9.6, 'L'],
+  Jacksonville: [[91,87,82,74,68,66,70], [72,69,59,49,44,41,44], [12,11,7,5,6,5,6], [0,0,0,0,0,0,0], 7.8, 'X', 'Sep; wet days Oct and Dec'],
+  'Kansas City': [[87,79,67,53,42,38,44], [66,57,46,34,24,20,24], [8,8,8,7,7,7,7], [0,0,0,1,4,5,6], 10.6, 'M', 'Sep'],
+  'Las Vegas': [[103,95,81,67,57,58,63], [81,73,60,47,40,40,44], [2,2,2,2,3,3,4], [0,0,0,0,0,0,0], 9.1, 'X', 'Sep and Oct; snow'],
+  'Los Angeles': [[79,79,76,72,67,68,67], [63,62,60,55,51,52,51], [0,0,2,3,5,6,6], [0,0,0,0,0,0,0], 7.5, 'X', 'snow'],
+  Anaheim: [[89,88,83,77,71,71,71], [66,64,59,53,48,49,49], [0,0,2,2,5,6,6], [0,0,0,0,0,0,0], 7.5, 'X', 'wind; snow'],
+  Memphis: [[92,86,76,63,53,51,56], [73,66,54,43,36,33,37], [8,7,7,9,10,10,10], [0,0,0,0,0,1,1], 8.8, 'S', 'highs, lows and wet days Sep-Dec'],
+  Miami: [[91,89,86,81,78,76,78], [78,77,74,68,64,61,63], [19,18,13,8,8,7,6], [0,0,0,0,0,0,0], 9.2, 'X'],
+  Milwaukee: [[78,71,59,46,33,29,33], [63,55,43,32,20,16,19], [9,8,10,11,10,11,9], [0,0,0,2,10,11,10], 11.5, 'L'],
+  Minneapolis: [[81,73,58,42,29,24,29], [63,54,41,28,15,9,13], [10,9,10,8,10,10,8], [0,0,1,7,11,11,10], 10.5, 'L'],
+  Nashville: [[90,84,74,61,52,49,54], [69,62,50,39,33,30,33], [9,8,8,9,11,11,11], [0,0,0,0,0,2,2], 8, 'S'],
+  'New Haven': [[82,75,64,53,43,38,41], [62,55,43,35,27,20,22], [10,9,10,9,11,11,10], [0,0,0,0.5,5,9,10], 10, 'N', 'Sep-Dec highs; Sep-Nov lows; wet days, snow, wind'],
+  'New Orleans': [[90,86,79,70,64,62,65], [76,73,64,55,48,47,50], [14,10,7,7,10,10,9], [0,0,0,0,0,0,0], 7.5, 'T', 'wind'],
+  'New York': [[83,76,65,54,44,40,42], [69,62,51,42,34,28,30], [10,9,10,9,11,11,10], [0,0,0,0.3,4.9,8.8,10.1], 11.2, 'N', 'Nov snow'],
+  Oakland: [[73,75,73,66,60,60,62], [58,57,55,49,45,45,47], [0,1,3,7,11,10,10], [0,0,0,0,0,0,0], 9, 'X', 'wind; snow'],
+  Orlando: [[92,90,85,78,73,71,74], [75,74,68,60,55,52,54], [18,15,9,8,8,8,8], [0,0,0,0,0,0,0], 7, 'X', 'wind; snow; Sep-Dec highs and lows'],
+  Philadelphia: [[86,79,67,56,46,41,44], [68,61,49,39,31,26,28], [9,9,9,9,11,11,10], [0,0,0,0,4,7,8], 9.5, 'M', 'wind'],
+  Phoenix: [[104,100,89,76,66,67,71], [83,77,66,54,45,46,49], [5,3,3,2,4,4,4], [0,0,0,0,0,0,0], 6, 'X', 'wind; snow; Sep-Oct temperatures'],
+  Pittsburgh: [[84,77,65,53,43,39,42], [62,55,43,35,26,20,22], [9,9,10,12,13,14,13], [0,0,0,2,6,9,6.8], 9, 'N', 'wind; Sep-Dec temperatures; Sep and Nov-Dec wet days; Nov-Dec snow'],
+  'St. Louis': [[87,80,69,55,43,39,45], [65,57,46,35,25,21,24], [8,7,8,8,8,8,8], [0,0,0,1,3,4,4], 9.5, 'M', 'wind; Sep-Dec (figures are for suburban Lake Saint Louis)'],
+  'San Antonio': [[96,90,82,72,65,63,67], [75,70,60,50,42,41,45], [5,7,6,6,7,7,7], [0,0,0,0,0,0,0], 9, 'T', 'wind; snow'],
+  'Baton Rouge': [[92,89,81,72,64,62,66], [73,69,58,49,43,41,44], [12,9,7,8,9,7,7], [0,0,0,0,0,0,0], 7, 'T', 'wind; snow; wet days Sep-Dec'],
+  'San Diego': [[77,77,74,70,66,66,66], [67,66,61,54,50,50,52], [0,1,2,3,5,7,7], [0,0,0,0,0,0,0], 7, 'X', 'wind; snow; Sep-Nov temperatures'],
+  'San Francisco': [[64,65,66,64,59,59,60], [55,55,53,49,46,46,47], [1,1,3,7,12,11,11], [0,0,0,0,0,0,0], 10.6, 'X', 'snow'],
+  'San Jose': [[81,80,74,66,60,60,62], [59,58,53,47,42,42,44], [0,1,3,6,9,9,10], [0,0,0,0,0,0,0], 7, 'X', 'wind; snow; Sep-Dec'],
+  Seattle: [[78,72,61,52,47,48,50], [57,54,47,41,37,38,38], [5,8,14,18,18,19,16], [0,0,0,0.2,1.7,1.8,2.2], 8.8, 'T', 'Dec wet days'],
+  Tampa: [[91,90,86,79,74,71,74], [77,75,69,61,56,53,56], [16,13,7,5,6,7,7], [0,0,0,0,0,0,0], 8.3, 'X'],
+  Washington: [[84,78,67,55,45,42,44], [66,59,48,38,29,27,28], [10,8,8,8,9,11,8], [0,0,0,0.5,2.5,5,5], 8.5, 'M', 'wind; Nov-Jan snow'],
+  // anywhere not listed: a middle-of-the-country year
+  default: [[85,78,66,53,43,39,43], [65,57,45,35,27,22,25], [9,8,8,9,10,10,9], [0,0,0,1,4,6,5], 9, 'M', 'everything (general fallback)']
+};
+// Suburbs and team names that are not a city in the table above.
+const METRO = { Tempe: 'Phoenix', Glendale: 'Phoenix', Arizona: 'Phoenix', 'Orchard Park': 'Buffalo', Irving: 'Dallas', Arlington: 'Dallas', Pontiac: 'Detroit',
+  Carson: 'Los Angeles', Inglewood: 'Los Angeles', 'Miami Gardens': 'Miami', Bloomington: 'Minneapolis', Minnesota: 'Minneapolis', Cambridge: 'Boston',
+  Foxborough: 'Boston', 'New England': 'Boston', 'East Rutherford': 'New York', 'Santa Clara': 'San Jose', 'Tampa Bay': 'Tampa', Landover: 'Washington',
+  Carolina: 'Charlotte', Tennessee: 'Nashville' };
+// Days a year of [freezing rain, sleet] by region, estimated from US freezing-rain (1948-2000) and sleet (1950-2001) climatologies.
+const ICE_ZONES = { N: [5, 4], L: [4, 3], M: [2, 2], S: [1, 0.7], T: [0.3, 0.3], X: [0, 0] };
+const metroOf = city => METRO[city] || city;
+const since = (list, y) => list.reduce((best, x) => x[0] <= y ? x : best, list[0]);
+function venueInfo(id, y) {
+  const [city, roof, names, field] = VENUES[id];
+  const f = typeof field === 'string' ? [y, field] : since(field, y);
+  return { name: typeof names === 'string' ? names : since(names, y)[1], city, metro: metroOf(city), roof, surface: f[1], turf: f[2] || null };
+}
+// every city a franchise has been called, so a team moved somewhere new is told apart
+function franchiseCities(pfr) {
+  const cities = [];
+  const add = a => { if (a[0] === pfr) cities.push(a[2]); };
+  TEAMS_1970.forEach(add);
+  for (const y in EVENTS) for (const e of EVENTS[y]) {
+    if (e.t === 'expand') add(e.team);
+    else if (e.t === 'rename' && (e.newPfr || e.pfr) === pfr && e.city) cities.push(e.city);
+  }
+  return cities;
+}
+function venue(L, tid, y) {
+  const t = L.teams[tid]; if (!t) return null;
+  y = y || L.year;
+  const home = HOMES[t.pfr] && franchiseCities(t.pfr).includes(t.city) && since(HOMES[t.pfr], y);
+  if (home) {
+    const also = (ALSO[t.pfr + ':' + y] || []).map(([id, note]) => Object.assign(venueInfo(id, y), { note }));
+    return Object.assign(venueInfo(home[1], y), { since: home[0], also, generic: false });
+  }
+  // unknown or moved team: borrow the ground in use in that city, else a plain outdoor grass one
+  const metro = metroOf(t.city);
+  const local = Object.values(HOMES).map(h => since(h, y)[1]).find(id => metroOf(VENUES[id][0]) === metro);
+  const v = local ? venueInfo(local, y) : { name: `${t.city} Stadium`, city: t.city, metro, roof: 'out', surface: 'grass', turf: null };
+  return Object.assign(v, { since: null, also: [], generic: true });
+}
+function weekMonth(year, week) {
+  if (week < 1) return 8;
+  const bye = year >= 2021 && week > rules(year).games ? 1 : 0; // lands the 17-game era's Super Bowl in February
+  return new Date(Date.UTC(year, 8, (year < 1978 ? 18 : 8) + (week - 1 + bye) * 7)).getUTCMonth() + 1;
+}
+function climate(city, month) {
+  const metro = metroOf(city), row = Object.prototype.hasOwnProperty.call(CLIMATE, metro) ? CLIMATE[metro] : CLIMATE.default;
+  const [hi, lo, wet, snowIn, wind, zone, guessed] = row;
+  const m = month >= 8 ? month : month <= 2 ? month : month <= 4 ? 2 : 8, i = m >= 8 ? m - 8 : m + 4;
+  const days = [31, 30, 31, 30, 31, 31, 28][i];
+  // share of a year's ice and sleet that falls in this month, and how windy the month is against the yearly average
+  const winter = [0, 0, 0, 0.1, 0.3, 0.35, 0.25][i], gust = [0.85, 0.9, 0.95, 1.05, 1.05, 1.1, 1.1][i];
+  const ice = ICE_ZONES[zone][0] * winter, sleet = ICE_ZONES[zone][1] * winter;
+  const snow = Math.min(snowIn[i] / 2, wet[i] * 0.8); // about 2 inches to a snow day
+  return { hi: hi[i], lo: lo[i], wind: Math.round(wind * gust * 10) / 10,
+    rain: Math.max(0, wet[i] - snow - sleet - ice) / days, snow: snow / days, sleet: sleet / days, ice: ice / days,
+    estimated: ['wind (monthly shape)', 'snow chance', 'sleet', 'ice'].concat(guessed ? [guessed] : []) };
+}
+
 /* ---------- franchise record book ---------- */
 const REC_KEYS = [['py', 'Passing yards'], ['ptd', 'Passing TDs'], ['ry', 'Rushing yards'], ['rtd', 'Rushing TDs'], ['rec', 'Receptions'], ['recy', 'Receiving yards'], ['rectd', 'Receiving TDs'], ['sk', 'Sacks'], ['dint', 'Interceptions'], ['fgm', 'Field goals']];
 function recordBook(L, tid) {
@@ -4789,6 +5061,7 @@ function careerLegacy(L) {
 
 const API = { expPick, expAutoPick, expAutoAll, expStop, expOnClock, expCanTake, expRules, scoutSkill, STAFF_ROLES, budgetInfo, staffSpend, staffSal, staffAsk, scoutErr, medMul, scoutRead, shownOvr, revealWeek, marketOf, playerType, capPlan, minSalary, psPay, ensureAllAttrs, refreshAttrs, bodyText, careerAttrPreview, setCareerDrill, ATTR_SHORT, ATTR_KEYS, ATTR_NAME, attrs, attrOf, attrDelta, topAttr, attrSource, htText, ensureAttrs, attrFit, CAREER_STYLES, injText, injName, careerAgain, execTrade, setContract, SHAPES, contractTable, restructure, restructureInfo, june1Left, cashFor, baseFor, proLeft, careerScheme, careerStanding, careerAcceptRole, PB_SLOTS, proBowl, stadium, forecast, wxText, wxEffect, recordBook, REC_KEYS, careerSwitchOpts, careerSwitch, careerEarnings, careerCoachOpts, careerBecomeCoach, careerCoachNow, careerFrontOfficeOpts, careerToGM, NO_TEAM, CAREER_TIERS, CAREER_Q, CAREER_GRPS, CAREER_POS, CAREER_FOCUS, CAREER_PLANS, careerPreview, careerClass, startCareer, careerCreate, careerChooseReal, careerP, isCareer, careerRole, careerOffers, careerSign, careerHaggle, careerDiscount, careerRaiseInfo, careerAskRaise, careerHoldout, careerAskStart, careerRequestTrade, careerCancelTrade, careerTakeDeal, careerDeclineDeals, canTradeNow, setCareerFocus, setCareerPlan, careerGoalStatus, careerAwardRace, careerNext, careerSimYear, careerCanRetire, careerRetire, careerRanks, careerLegacy, careerTotal, hofLine, dismissAlert, STAT_NAME, COLLEGES, plog, practiceSquad, unsignedRights, psSize, psEligible, toPracticeSquad, promoteFromPS, signFromPS, signRefuserIfMoved, optionInfo, exerciseOption, declineOption, transitionTag, tagPrice, tradeablePick, rookieYears, playerFit, moraleReasons, holdoutInfo, marketFor, marketView, footballIQ, teamFit, roleTag, chemistry, gradeLetter, schemeSince, offPers, defPers, formation, startersFor, persLabel, shopBlock, setDrafts, setRealData, hasReal, rcRating, teamsAt, START_FIRST, START_LAST, DATA_LAST, committedPay, tradeVerdict, receiverWeight, pkgWeight, playerWeight, value, makeOffer, budgetFor, limitFor, deadFor, deadCharge, OFF_SCHEMES, DEF_SCHEMES, SCHEME, schemesFor, schemeFit, schemeTrend, schemeShare, schemeEdge, trendWord, setScheme, findTrades, ringEligible, retireNumber, seasonsWith, upcomingExpansion, userExpList, toggleExp, expRules, active, canIR, placeIR, irReturnInfo, activateIR, irRules, acceptDraftOffer, declineDraftOffer, slotNo, AP_SLOTS, ensureNextClass, scoutedYet, tradeLocked, lockText, ROLE_NAME, ensureStaff, staffBonus, fireCoach, hireCoach, coachAcceptP, coachWindow, takeJob, careerScore, mor, moraleWord, underpaid, renegotiate, renegotiatePrice, DEADLINE_WEEK, pastDeadline, boxLine, boxStar, salFor, fitFor, priceFor, resignPrice, offerScore, baseAsk, placeBid, withdrawBid, bidOutlook, advanceFA, interestedTeams, extInfo, extend, FA_ROUNDS, getP, allPlayers, capFor, avgSalary, capYear, faEra, ERA_INFO, money, payroll, capSpace, expiring, askPrice, tenderPrice, isRestricted, compPicks, resign, franchiseTag, letGo, matchSheet, declineSheet, sheetTargets, sendSheet, toggleProtect, planBPool, signFA, onBooks, ensureFA, marketValue, era, AWARD_NAMES, DIFF, diff, setDifficulty, DEF_VS, HURT_PENALTY, eff, canPlayHurt, depthChart, setDepth, moveDepth, resetDepth, setStarterQB, setPlayHurt, gamePlan, setGamePlan, clearGamePlan, coachFor, nextGame, ensureLeague, R, clamp, rules, EVENTS, TEAMS_1970, GRPS, STARTERS, grpOf, parseCSV, parsePFR, newLeague, roster, freeAgents, depth,
   value, release, sign, proposeTrade, tradeVerdict, teamPicks, pickById, pickLabel, projectedOverall, pickWeight, playerWeight, ensurePicks, myDraftSlots, aiTrades, acceptOffer, rejectOffer, offerValid, cutTo, ratings, teamOverall, startRegular, canStartSeason, simWeek, simPlayoffRound, roundName,
-  sortTeams, divisions, pct, startDraft, onClock, makePick, aiPick, draftUntilUser, draftAll, scoutPlayer, beginDraft, SCOUT_VISITS, endDraft, startNextSeason, leaders, potKnown, shownPot, roman, addNews };
+  sortTeams, divisions, pct, startDraft, onClock, makePick, aiPick, draftUntilUser, draftAll, scoutPlayer, beginDraft, SCOUT_VISITS, endDraft, startNextSeason, leaders, potKnown, shownPot, roman, addNews,
+  venue, weekMonth, climate, stadium, TEAMS_1970, EVENTS };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.GG = API;
 })(typeof window !== 'undefined' ? window : globalThis);
