@@ -36,7 +36,7 @@ canvas { display:block; width:100%; height:100%; touch-action:none; -webkit-user
 #hud { position:absolute; left:0; right:0; top:calc(env(safe-area-inset-top,0px) + 30%); z-index:2; display:flex; justify-content:center; pointer-events:none; }
 #msg { background:rgba(10,20,14,.82); color:#fff; font-family:var(--cond); font-size:20px; letter-spacing:.05em; text-transform:uppercase; padding:6px 14px; border-radius:8px; opacity:0; transition:opacity .2s; }
 #msg.on { opacity:1; }
-#tip { position:absolute; left:0; right:0; bottom:calc(8px + env(safe-area-inset-bottom,0px)); text-align:center; color:#fff; font-family:var(--cond); font-size:15px; letter-spacing:.04em; text-shadow:0 1px 2px #000; pointer-events:none; }
+#tip { position:absolute; left:0; right:0; bottom:calc(8px + env(safe-area-inset-bottom,0px)); text-align:center; color:#fff; font-family:var(--cond); font-size:15px; letter-spacing:.04em; text-shadow:0 0 2px #000, 0 0 3px #000, 0 1px 3px #000; pointer-events:none; }
 #pcard { display:none; position:absolute; z-index:3; left:max(10px, env(safe-area-inset-left,0px)); top:calc(8px + env(safe-area-inset-top,0px)); max-width:min(300px, 30vw); background:#0f3f8f; border:3px solid #36a3ff; box-shadow:0 0 0 2px #08214d; color:#fff; padding:7px 9px; font:700 13px/1.2 system-ui, sans-serif; }
 #pcard .pk-top { display:flex; align-items:center; gap:8px; } #pcard b { font-size:15px; } #pcard small { display:block; color:#bfe0ff; font-weight:600; margin:2px 0 6px; }
 #pcard .pk-dots { display:flex; gap:3px; } #pcard .pk-dots i { width:7px; height:7px; background:#08214d; border:1px solid #36a3ff; } #pcard .pk-dots i.on { background:#6ff3ff; }
@@ -213,7 +213,7 @@ function newGame(myId, opId, n) {
   me = teamData(myId); op = teamData(opId); setKits(KIT);
   GS = { ko: true, n: n > 4 || n === 3 ? n : 5, poss: 0, q: 1, clock: (n > 4 || n === 3 ? n : 5) * 60, qLen: (n > 4 || n === 3 ? n : 5) * 60, running: false, to: 3, runCap: 15, my: 0, them: 0, y: 25, down: 1, togo: 10, mode: 'call', log: [], stats: {}, oppLog: [], year: L.year, over: false, twoPt: L.year >= 1994 };
   $('#tA').innerHTML = `<span>${esc(me.abbr)}</span><span class="sc" id="s1">0</span>`; $('#tB').innerHTML = `<span class="sc" id="s2">0</span><span>${esc(op.abbr)}</span>`;
-  setWeather(); const wl = wxLabel(); if (wl) setTimeout(() => flash(wl, 1800), 400);
+  setWeather(); const wl = wxLabel(); if (wl) setTimeout(() => flash(wl, 1800, G.wxIcon(WX)), 400);
   callPlay();
 }
 const st = (p, k, v) => { if (!p || !p.id) return; const s = GS.stats[p.id] || (GS.stats[p.id] = { p, pa: 0, pc: 0, py: 0, ptd: 0, pi: 0, ra: 0, ry: 0, rtd: 0, rc: 0, rcy: 0, rctd: 0 }); s[k] += v; };
@@ -841,7 +841,7 @@ function drawKickWorld() {
   if (!KK || !P || !P.kick) return; const B = P.ball;
   if (KK.phase === 'aim') {
     const [a, b] = toScr(B.y, B.x, 0), [c, d] = toScr(110, W / 2 + KK.aim, 0);
-    px.strokeStyle = 'rgba(255,255,255,.85)'; px.lineWidth = 0.9; px.setLineDash([3, 3]); px.beginPath(); px.moveTo(a, b); px.lineTo(c, d); px.stroke(); px.setLineDash([]);
+    px.strokeStyle = paleField() ? '#16324a' : 'rgba(255,255,255,.85)'; px.lineWidth = 0.9; px.setLineDash([3, 3]); px.beginPath(); px.moveTo(a, b); px.lineTo(c, d); px.stroke(); px.setLineDash([]);
     px.fillStyle = '#ffd34d'; px.fillRect(c - 2, d - 2, 4, 4); px.fillStyle = '#16161e'; px.fillRect(c - 1, d - 1, 2, 2);
   }
   const [sx, sy] = toScr(B.y, B.x, 0), [bx, by] = toScr(B.y, B.x, B.z || 0);
@@ -1037,21 +1037,96 @@ function setWeather(wx) {
   WX = wx || gameWx(me.id, op.id).wx;
   WXE = wxPlay(WX.k);
   WXP = [];
-  const n = { snow: 140, sleet: 160, rain: 160, ice: 110, wind: 26 }[WX.k] || 0;
+  const n = { snow: 190, sleet: 150, rain: 170, ice: 70, wind: 44 }[WX.k] || 0;
   for (let i = 0; i < n; i++) WXP.push({ x: Math.random() * PW, y: Math.random() * PH, v: 0.6 + Math.random() * 0.8 });
+  WORLD = null;
 }
 function wxLabel() { try { return G.wxText ? G.wxText(WX) : ''; } catch (e) { return ''; } }
+const paleField = () => WX.k === 'snow' || WX.k === 'sleet' || WX.k === 'ice';
+const freezing = () => WX.k === 'cold' || WX.k === 'snow' || WX.k === 'sleet' || WX.k === 'ice';
+// falling weather and the air itself, in screen space over the players
 function drawWeather(dt) {
-  if (!WXP.length) return;
-  const look = WX.k === 'sleet' ? 'snow' : WX.k === 'ice' ? 'rain' : WX.k;
-  if (look === 'snow') { px.fillStyle = 'rgba(255,255,255,.07)'; px.fillRect(0, 0, PW, PH); }
-  if (look === 'rain') { px.fillStyle = 'rgba(20,30,50,.12)'; px.fillRect(0, 0, PW, PH); }
-  WXP.forEach(p => {
-    if (look === 'snow') { p.y += 18 * p.v * dt; p.x += Math.sin((p.y + p.v * 50) / 18) * 6 * dt - 4 * dt; px.fillStyle = 'rgba(255,255,255,.9)'; px.fillRect(Math.round(p.x), Math.round(p.y), p.v > 1.1 ? 2 : 1, p.v > 1.1 ? 2 : 1); }
-    else if (look === 'rain') { p.y += 160 * p.v * dt; p.x -= 40 * p.v * dt; px.fillStyle = 'rgba(190,210,255,.55)'; px.fillRect(Math.round(p.x), Math.round(p.y), 1, 4); px.fillRect(Math.round(p.x) - 1, Math.round(p.y) + 3, 1, 2); }
-    else { p.x -= 120 * p.v * dt; px.fillStyle = 'rgba(255,255,255,.35)'; px.fillRect(Math.round(p.x), Math.round(p.y), 10, 1); }
-    if (p.y > PH) { p.y = -4; p.x = Math.random() * PW; } if (p.x < -12) { p.x = PW + 4; p.y = Math.random() * PH; } if (p.x > PW + 12) p.x = -4;
+  const k = WX.k, now = performance.now() / 1000;
+  if (k === 'dome') {   // roof girders and lamps across the top of the view
+    const y = SAT, beam = at => { R1(0, at, PW, 2, '#aab3c4'); R1(0, at + 2, PW, 1, '#4a5060'); };
+    R1(0, 0, PW, y + 22, '#161822'); beam(y + 3); beam(y + 20);
+    for (let x = 0; x < PW; x += 28) for (let i = 0; i < 14; i++) { R1(x + i, y + 6 + i, 2, 1, '#7d8699'); R1(x + 27 - i, y + 6 + i, 2, 1, '#7d8699'); }
+    for (let x = 14; x < PW; x += 56) { R1(x - 5, y + 21, 28, 12, 'rgba(255,244,190,.13)'); R1(x - 2, y + 22, 22, 7, 'rgba(255,244,190,.28)'); R1(x, y + 23, 18, 4, '#fff8d6'); for (let i = 3; i < 18; i += 4) R1(x + i, y + 23, 1, 4, '#8d8660'); }
+    R1(0, PH - 9, PW, 9, '#161822'); beam(PH - 11);
+    return;
+  }
+  if (k === 'rain') R1(0, 0, PW, PH, 'rgba(15,28,60,.2)');
+  if (k === 'cold') {   // a blue chill, with frost creeping in from the sides
+    R1(0, 0, PW, PH, 'rgba(70,130,255,.17)');
+    for (let i = 0; i < 520; i++) { const d = PKs.hash(i * 3) ** 2 * 34, y = PKs.hash(i * 3 + 1) * PH, x = i % 2 ? d : PW - d - 3; R1(x, y, d < 10 ? 4 : d < 20 ? 2 : 1, d < 10 ? 3 : 1, 'rgba(235,248,255,.9)'); }
+  }
+  if (k === 'rain' || k === 'sleet') for (let i = 0; i < 26; i++) {   // splashes where drops land
+    const s = Math.floor(now * 9) * 31 + i * 7, x = PKs.hash(s) * PW, y = PKs.hash(s + 1) * PH;
+    R1(x - 2, y, 1, 1, '#d6e6ff'); R1(x + 2, y, 1, 1, '#d6e6ff'); R1(x - 1, y - 1, 3, 1, 'rgba(214,230,255,.6)');
+  }
+  if (k === 'ice') for (let i = 0; i < 16; i++) {   // glints off the ice
+    const t = now * 1.3 + i * 0.37, s = Math.floor(t) * 13 + i * 5; if (t % 1 > 0.45) continue;
+    const x = PKs.hash(s) * PW, y = PKs.hash(s + 1) * PH;
+    R1(x - 3, y, 7, 1, '#3f8fc4'); R1(x, y - 3, 1, 7, '#3f8fc4'); R1(x - 1, y - 1, 3, 3, '#ffffff');
+  }
+  WXP.forEach((p, i) => {
+    const x = Math.round(p.x), y = Math.round(p.y);
+    if (k === 'snow') { p.y += 20 * p.v * dt; p.x += Math.sin((p.y + p.v * 50) / 18) * 6 * dt - 5 * dt;
+      const z = p.v > 0.95 ? 2 : 1; R1(x + 1, y + 1, z, z, '#6f89ad'); R1(x, y, z, z, '#ffffff');
+      if (p.v > 1.25) { R1(x - 1, y + 1, 4, 1, '#ffffff'); R1(x + 1, y - 1, 1, 4, '#ffffff'); } }
+    else if (k === 'rain') { p.y += 190 * p.v * dt; p.x -= 50 * p.v * dt; for (let j = 0; j < 4; j++) R1(x - j, y + j * 3, 1, 3, j < 2 ? 'rgba(170,200,255,.55)' : '#d9e8ff'); }
+    else if (k === 'sleet') { p.y += 130 * p.v * dt; p.x -= 60 * p.v * dt; R1(x + 2, y - 4, 1, 2, '#8fa3bd'); R1(x + 1, y - 2, 1, 2, '#8fa3bd'); R1(x, y + 1, 2, 2, '#41566f'); R1(x - 1, y, 2, 2, '#ffffff'); }
+    else if (k === 'ice') { p.y += 110 * p.v * dt; p.x -= 15 * p.v * dt; R1(x + 1, y + 1, 1, 6, '#2f6f9f'); R1(x, y, 1, 6, '#c8f4ff'); R1(x - 1, y + 5, 3, 2, '#e8fcff'); }
+    else if (i % 2) { p.x -= 95 * p.v * dt; p.y += Math.sin(now * 5 + i) * 30 * dt;   // tumbling leaves
+      const c = ['#e08a2c', '#c9542a', '#e8c24a', '#9a6a2e'][(i >> 1) % 4], flip = Math.floor(now * 8 + i) % 2;
+      R1(x, y, flip ? 4 : 2, flip ? 2 : 4, '#3a2410'); R1(x, y, flip ? 3 : 1, flip ? 1 : 3, c); }
+    else { p.x -= 170 * p.v * dt; const len = 20 + (i % 5) * 8; R1(x, y + 1, len, 1, 'rgba(0,30,20,.3)'); R1(x, y, len, 1, 'rgba(255,255,255,.85)'); R1(x - 2, y - 1, 2, 1, 'rgba(255,255,255,.6)'); R1(x - 3, y - 3, 1, 2, 'rgba(255,255,255,.6)'); R1(x - 2, y - 4, 3, 1, 'rgba(255,255,255,.4)'); }
+    if (p.y > PH) { p.y = -4; p.x = Math.random() * PW; } if (p.x < -40) { p.x = PW + 4; p.y = Math.random() * PH; } if (p.x > PW + 12) p.x = -4;
   });
+}
+// the field itself: mowing stripes for [grass, turf] in each kind of weather (others use clear)
+const FIELD = {
+  clear: [['#4c8a28', '#62a234'], ['#11805c', '#148862']],
+  cold: [['#849a62', '#93a96e'], ['#3f8676', '#478f7e']],
+  rain: [['#3f5f26', '#4a6b2c'], ['#0c5443', '#0e5c49']],
+  snow: [['#d3dfec', '#e0e9f3'], ['#d3dfec', '#e0e9f3']],
+  sleet: [['#93a38f', '#a0af9c'], ['#809fa6', '#8aa9b0']],
+  ice: [['#6c9676', '#78a282'], ['#4b8f94', '#55999e']]
+};
+// everything that lies on the ground, drawn once into WORLD under the lines
+function paintGround(g, R, seed, box) {
+  const k = WX.k, turf = WX.surf === 'turf', [x0, y0, x1, y1] = box;
+  let s = seed + 4242; const rn = () => PKs.hash(s++);
+  const scatter = (n, fn) => { for (let i = 0; i < n; i++) fn(x0 + rn() * (x1 - x0), y0 + rn() * (y1 - y0), i); };
+  const blob = (x, y, w, h, col) => { for (let j = -h; j <= h; j++) { const half = w * Math.sqrt(1 - (j / (h + 1)) ** 2) * (0.75 + rn() * 0.4); R(x - half, y + j, half * 2, 1, col); } };
+  const mid = () => y0 + (y1 - y0) * (0.5 + (rn() + rn() - 1) * 0.4);   // wear gathers between the hashes
+  if (turf) {   // even rows of rubber pellets and a seam every 5 yards: nothing grows
+    for (let y = y0 + 2; y < y1; y += 4) for (let x = x0 + (y % 8 < 4 ? 0 : 2); x < x1; x += 4) R(x, y, 1, 1, 'rgba(0,20,20,.2)');
+    for (let x = x0 + 30; x < x1; x += 60) R(x, y0, 1, y1 - y0, 'rgba(210,255,240,.22)');
+  } else {   // ragged blades and tufts
+    scatter(3600, (x, y, i) => { const c = i % 2 ? 'rgba(20,50,5,.28)' : 'rgba(215,240,120,.26)'; R(x, y, 1, 3, c); if (i % 3 === 0) R(x + 2, y + 1, 1, 2, c); });
+  }
+  if (k === 'snow') {
+    scatter(150, (x, y) => blob(x, y, 9 + rn() * 16, 2 + rn() * 3, '#f4f8fd'));
+    scatter(120, (x, y) => blob(x, y, 5 + rn() * 8, 1, '#bccde2'));
+    if (turf) { for (let x = x0 + 30; x < x1; x += 60) for (let y = y0 + 2; y < y1; y += 8) R(x - 1, y, 3, 5, '#6aab9b'); }   // seams swept into straight rows
+    else scatter(420, (x, y, i) => { for (let j = 0; j < 5; j++) R(x + j * 2 - 4, y - (j * 7 + i) % 3, 1, 3, i % 3 ? '#7c8a3e' : '#9a8246'); });   // dead grass poking through
+    for (let i = 0; i < 260; i++) R(x0 + rn() * (x1 - x0), mid(), 3, 2, '#aebfd6');   // footprints
+  } else if (k === 'rain') {
+    if (turf) { scatter(520, (x, y) => R(x, y, 4 + rn() * 12, 1, 'rgba(190,235,255,.32)')); scatter(24, (x, y) => { blob(x, y, 12 + rn() * 14, 3, 'rgba(150,200,235,.32)'); R(x - 6, y - 1, 12, 1, '#cfeaff'); }); }
+    else {
+      for (let i = 0; i < 130; i++) { const x = x0 + rn() * (x1 - x0), y = mid(), w = 7 + rn() * 20; blob(x, y, w, 2 + rn() * 5, '#63482a'); blob(x + 2, y + 1, w * 0.5, 1 + rn() * 2, '#4a341e'); }
+      scatter(34, (x, y) => { const w = 7 + rn() * 11; blob(x, y, w + 2, 4, '#4a341e'); blob(x, y, w, 2, '#6f8aa6'); R(x - w / 2, y - 1, w, 1, '#c4d8ec'); });
+    }
+  } else if (k === 'sleet') {
+    scatter(190, (x, y) => blob(x, y, 5 + rn() * 12, 1 + rn() * 3, '#c3ced6'));
+    scatter(60, (x, y) => blob(x, y, 5 + rn() * 9, 2, turf ? '#4d7c86' : '#6d7650'));
+    scatter(2600, (x, y, i) => R(x, y, i % 4 ? 1 : 2, i % 4 ? 1 : 2, i % 3 ? '#eef4f8' : '#5d7078'));
+  } else if (k === 'ice') {
+    scatter(95, (x, y) => { const w = 13 + rn() * 22, h = 4 + rn() * 5; blob(x, y, w + 2, h + 1, '#5f93b8'); blob(x, y, w, h, '#b4e2f4'); blob(x - w * 0.2, y - 1, w * 0.4, h * 0.4, '#dcf5ff');
+      for (let j = 0; j < h; j++) R(x + w * 0.3 - j * 2, y - h / 2 + j, 3, 1, '#ffffff'); });
+  } else if (k === 'cold') scatter(3200, (x, y, i) => R(x, y, i % 5 ? 1 : 2, 1, 'rgba(238,248,255,.65)'));
+  else if (k === 'wind') scatter(170, (x, y, i) => { R(x, y, 3, 2, ['#d9862c', '#b4502a', '#d8b448'][i % 3]); R(x + 3, y + 1, 1, 1, '#3a2410'); });
 }
 /* ---------- the game clock ---------- */
 const QNAME = ['1ST', '2ND', '3RD', '4TH'];
@@ -1127,7 +1202,7 @@ function finish(last) {
     ${rush.map(s => `<tr><td>${esc(s.p.name)} rushing</td><td>${s.ra}</td><td>${Math.round(s.ry)} yds</td><td>${s.rtd} TD</td></tr>`).join('')}
     ${rec.map(s => `<tr><td>${esc(s.p.name)} receiving</td><td>${s.rc}</td><td>${Math.round(s.rcy)} yds</td><td>${s.rctd} TD</td></tr>`).join('')}
     </table></div>
-    <p class="note">${esc(gameWx(me.id, op.id).where)} · ${esc(wxLabel())}</p>
+    <p class="note">${esc(gameWx(me.id, op.id).where)} · ${G.wxIcon(WX)}${esc(wxLabel())}</p>
     <p class="note">Preview: this game isn't saved to your league yet.</p>
     <div class="row"><button class="big" data-act="again">Play again</button><button class="big alt" data-act="setup">Pick teams</button></div>
     <div class="row" style="margin-top:8px"><a class="big alt" href="./" style="text-align:center;text-decoration:none">Back to Gridiron GM</a></div>`);
@@ -1146,7 +1221,7 @@ function simDrive() {
 
 /* ---------- UI helpers ---------- */
 let msgT = 0;
-function flash(t, ms) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.remove('on'), ms || 1000); }
+function flash(t, ms, icon) { const m = $('#msg'); m.textContent = t; if (icon) m.insertAdjacentHTML('afterbegin', icon); m.classList.add('on');clearTimeout(msgT); msgT = setTimeout(() => m.classList.remove('on'), ms || 1000); }
 function tip(t) { $('#tip').textContent = t; }
 function sheet(h) { const s = $('#sheet'); s.innerHTML = h; s.style.display = h ? 'block' : 'none'; }
 function btns() {
@@ -1413,18 +1488,25 @@ function buildWorld() {
   R(0, CROWD_H - 6, WORLD_W, 4, sh(pri, -0.35)); R(0, CROWD_H - 6, WORLD_W, 1, sh(pri, 0.1));
   R(0, f1 + APR * YD * DEP + 4, WORLD_W, 4, sh(pri, -0.35));
   R(endW - 3, CROWD_H - 4, 3, f1 - CROWD_H + APR * YD * DEP + 8, sh(pri, -0.35)); R(WORLD_W - endW, CROWD_H - 4, 3, f1 - CROWD_H + APR * YD * DEP + 8, sh(pri, -0.35));
-  // the apron around the field: darker turf, in the team color near the walls, with the team name
-  R(endW, CROWD_H - 2, WORLD_W - endW * 2, f1 - CROWD_H + APR * YD * DEP + 6, '#2f7a32');
+  const k = WX.k, stripes = (FIELD[k] || FIELD.clear)[WX.surf === 'turf' ? 1 : 0];
+  if (k === 'rain') for (let i = 0; i < 260; i++) { const x = PKs.hash(seed + i * 5) * WORLD_W, y = 20 + PKs.hash(seed + i * 5 + 1) * (CROWD_H - 34) + (i % 2 ? f1 + APR * YD * DEP - 6 : 0), c = ['#e8403a', '#2f7be0', '#f2c230', '#222632', '#f4f4f4'][i % 5];   // umbrellas in the stands
+    R(x - 3, y, 7, 2, c); R(x - 1, y - 1, 3, 1, c); R(x - 4, y + 2, 9, 1, c); R(x, y + 3, 1, 3, '#111'); }
+  if (k === 'snow' || k === 'sleet') for (let i = 0; i < (k === 'snow' ? 5000 : 1800); i++) R(PKs.hash(seed + i * 3) * WORLD_W, PKs.hash(seed + i * 3 + 1) * WORLD_H, 2, 1 + i % 2, '#e6eef8');   // settles on the crowd
+  // the apron around the field: darker than the field, in the team color near the walls, with the team name
+  R(endW, CROWD_H - 2, WORLD_W - endW * 2, f1 - CROWD_H + APR * YD * DEP + 6, sh(stripes[0], -0.14));
+  paintGround(g, R, seed + 7, [endW, CROWD_H + 7, WORLD_W - endW, f1 + APR * YD * DEP - 4]);
+  if (k === 'snow') for (let x = endW; x < WORLD_W - endW; x += 7) { const h = 3 + Math.floor(PKs.hash(seed + x) * 5); R(x, CROWD_H + 5, 8, h, '#f6f9fd'); R(x, f1 + APR * YD * DEP - 4 - h, 8, h, '#f6f9fd'); }   // banks along the walls
   R(endW, CROWD_H - 2, WORLD_W - endW * 2, 7, pri); R(endW, CROWD_H - 2, WORLD_W - endW * 2, 1, sh(pri, 0.25));
   R(endW, f1 + APR * YD * DEP - 4, WORLD_W - endW * 2, 8, pri);
   const full = ((me && me.city) ? me.city + ' ' : '') + (me ? me.name : '');
   for (let yy = 0; yy <= 100; yy += 50) PKs.pixText(g, full.toUpperCase(), wxp(yy), CROWD_H + 1, 7, '#ffffff', 0, sh(pri, -0.45));
   PKs.pixText(g, full.toUpperCase(), wxp(25), f1 + APR * YD * DEP, 7, '#ffffff', 0, sh(pri, -0.45));
   PKs.pixText(g, full.toUpperCase(), wxp(75), f1 + APR * YD * DEP, 7, '#ffffff', 0, sh(pri, -0.45));
-  // the field: mowing stripes every 5 yards, a little grass texture
-  for (let y = -10; y < 110; y += 5) R(wxp(y), f0, 5 * YD, f1 - f0, ((y + 10) / 5) % 2 ? '#3a8c37' : '#41963c');
+  // the field: stripes every 5 yards (turf is nearly one shade), then the surface and the weather on it
+  for (let y = -10; y < 110; y += 5) R(wxp(y), f0, 5 * YD, f1 - f0, stripes[((y + 10) / 5) % 2 ? 0 : 1]);
+  paintGround(g, R, seed, [x0, f0, x1, f1]);
   let s2 = seed; const rn = () => PKs.hash(s2++);
-  for (let i = 0; i < 2200; i++) R(x0 + rn() * (x1 - x0), f0 + rn() * (f1 - f0), 1, 1, rn() < 0.5 ? 'rgba(0,0,0,.07)' : 'rgba(255,255,255,.06)');
+  if (k === 'dome') for (let y = 5; y < 100; y += 22) for (const xx of [12, W - 12]) for (const r of [26, 18, 11]) { g.fillStyle = 'rgba(255,250,215,.075)'; g.beginPath(); g.ellipse(wxp(y), wyp(xx), r * 2, r, 0, 0, Math.PI * 2); g.fill(); }   // pools of lamp light
   // end zones in team colors with the names in hard-edged letters
   // both end zones belong to the home team (you), in that season's colors: team name at one end, city at the other
   const HC = kitFor(me, 'home'), ezc = HC.pri, dist = (a, b) => { const n = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const A = n(a), B = n(b); return Math.abs(A[0] - B[0]) + Math.abs(A[1] - B[1]) + Math.abs(A[2] - B[2]); };
@@ -1434,11 +1516,14 @@ function buildWorld() {
   };
   ez(-10, 0, me ? me.name : 'HOME', -Math.PI / 2);
   ez(100, 110, me ? me.city : 'HOME', Math.PI / 2);
-  // lines: sidelines, end lines, every 5 yards, hash marks, numbers
-  R(x0, f0, x1 - x0, 1, '#f6f6ef'); R(x0, f1, x1 - x0, 1, '#f6f6ef'); R(x0, f0, 1, f1 - f0, '#f6f6ef'); R(x1, f0, 1, f1 - f0 + 1, '#f6f6ef');
-  for (let y = 0; y <= 100; y += 5) R(wxp(y), f0, y % 10 === 0 ? 2 : 1, f1 - f0, '#f6f6ef');
-  for (let y = 1; y < 100; y++) if (y % 5) for (const xx of [0.7, W / 2 - 3.08, W / 2 + 3.08, W - 0.7]) R(wxp(y), wyp(xx) - 1, 1, 2, 'rgba(246,246,239,.75)');
-  for (let y = 10; y < 100; y += 10) { const n = String(y > 50 ? 100 - y : y); PKs.pixText(g, n, wxp(y) + 1, wyp(W - 10), 13, '#f6f6ef'); PKs.pixText(g, n, wxp(y) + 1, wyp(10), 13, '#f6f6ef'); }
+  if (k === 'snow' || k === 'sleet') for (let i = 0; i < 900; i++) R((i % 2 ? wxp(-10) : wxp(100)) + rn() * 10 * YD, f0 + rn() * (f1 - f0), 2, 1, '#e6eef8');   // dusting on the end zones
+  // lines: sidelines, end lines, every 5 yards, hash marks, numbers. Dark blue on snow; edged in dark on other pale or frosted fields.
+  const chalk = k === 'snow' ? '#1f3d6b' : '#f6f6ef', edged = k === 'sleet' || k === 'ice' || k === 'cold';
+  const line = (x, y, a, b) => { if (edged) R(x - 1, y - 1, a + 2, b + 2, '#1d3a4c'); R(x, y, a, b, chalk); };
+  line(x0, f0, x1 - x0, 1); line(x0, f1, x1 - x0, 1); line(x0, f0, 1, f1 - f0); line(x1, f0, 1, f1 - f0 + 1);
+  for (let y = 0; y <= 100; y += 5) line(wxp(y), f0, y % 10 === 0 ? 2 : 1, f1 - f0);
+  for (let y = 1; y < 100; y++) if (y % 5) for (const xx of [0.7, W / 2 - 3.08, W / 2 + 3.08, W - 0.7]) R(wxp(y), wyp(xx) - 1, 1, 2, chalk);
+  for (let y = 10; y < 100; y += 10) { const n = String(y > 50 ? 100 - y : y); for (const xx of [W - 10, 10]) PKs.pixText(g, n, wxp(y) + 1, wyp(xx), 13, chalk, 0,k === 'snow' ? '#ffffff' : edged ? '#1d3a4c' : undefined); }
   // midfield logo: the team name in a ring
   // midfield badge: an original cartoon emblem drawn sharp on top of the field each frame (see drawLogo)
   // end zone names in the same bold, outlined lettering as the midfield badge (drawn sharp each frame in drawLogo)
@@ -1680,8 +1765,8 @@ function drawPlayer(u, k, o) {
   const moving = Math.hypot(u.vx, u.vy) > 1.2, ph = Math.floor(((u.ph || 0) * 1.6) / (Math.PI / 2)) & 3;
   const frame = moving && !o.stance ? 1 + Math.floor((u.ph || 0) * 1.6 / (Math.PI / 3)) % 6 : 0;
   const sp = spriteFor(u, k, poseOf(u, o), frame), img = f < 0 ? sp.cf : sp.c;
-  px.fillStyle = 'rgba(0,0,0,.28)'; px.beginPath(); px.ellipse(fx, fy, o.fall ? 8 : 4, 1.5, 0, 0, Math.PI * 2); px.fill();
-  if (o.ring) { px.fillStyle = o.ring; px.fillRect(fx - 4, fy + 2, 9, 1); px.fillRect(fx - 5, fy + 1, 1, 1); px.fillRect(fx + 5, fy + 1, 1, 1); }
+  px.fillStyle = paleField() ? 'rgba(15,35,70,.5)' : 'rgba(0,0,0,.28)'; px.beginPath(); px.ellipse(fx, fy, o.fall ? 8 : paleField() ? 6 : 4, paleField() ? 2.5 : 1.5, 0, 0, Math.PI * 2); px.fill();
+  if (o.ring) { if (paleField()) { R1(fx - 5, fy + 1, 11, 3, '#16161e'); } px.fillStyle = o.ring;px.fillRect(fx - 4, fy + 2, 9, 1); px.fillRect(fx - 5, fy + 1, 1, 1); px.fillRect(fx + 5, fy + 1, 1, 1); }
   px.save(); px.setTransform(1, 0, 0, 1, 0, 0);
   if (o.ghosts) o.ghosts.forEach((gp, i) => { const [gx, gy] = toScr(gp[0], gp[1], 0); px.globalAlpha = 0.18 + i * 0.12; px.drawImage(img, Math.round(gx * RS - img.width / 2), Math.round(gy * RS - sp.foot)); });
   px.globalAlpha = 1; const lift = Math.round((o.lift || 0) * RS);
@@ -1690,6 +1775,11 @@ function drawPlayer(u, k, o) {
     px.translate(Math.round(fx * RS), Math.round(fy * RS)); px.rotate(ang); px.drawImage(img, -Math.round(img.width / 2), -sp.foot);
   } else px.drawImage(img, Math.round(fx * RS - img.width / 2), Math.round(fy * RS - sp.foot) - lift);
   px.restore();
+  if (freezing() && !o.fall) {   // breath: a puff from the facemask every couple of seconds, each man on his own beat
+    const t = (performance.now() / 1000 + (Math.abs(hash(u.who.name)) % 17) * 0.13) % 1.5;
+    if (t < 0.9) { const bx = fx + f * (8 + t * 8), by = fy - 14 - t * 4 - (o.lift || 0), z = 3 + Math.floor(t * 4);
+      px.globalAlpha = 1 - t * 0.7;const puffAt = (dy, c) => { R1(bx - z / 2 + 1, by - z / 2 + dy, z - 1, z, c); R1(bx - z / 2, by - z / 2 + 1 + dy, z + 1, z - 2, c); }; puffAt(1, '#5d7390'); puffAt(0, '#ffffff'); R1(bx + f * z, by - 2, 1, 1, '#ffffff'); px.globalAlpha = 1; }
+  }
   return { x: fx, y: fy, top: fy - sp.foot / RS };
 }
 // rough completion chance for a throw to where you're aiming (for the name tag color)
@@ -1703,14 +1793,15 @@ function drawPlay() {
   drawLogo();
   const f0 = wyp(0) - camPy(), f1 = wyp(W) - camPy();
   const los = P ? P.los : GS.y, kr = P && P.play && P.play.kr;
-  if (!kr) R1(wxp(los) - camPx(), f0, 1, f1 - f0, '#5aa2ff');
-  if (!kr && !(P && P.opp) && GS.y + GS.togo < 100 && !GS.goal2) R1(wxp(los + GS.togo) - camPx(), f0, 1, f1 - f0, '#ffd34d');
+  const pale = paleField() || WX.k === 'cold', marker = (y, c) => { const x = wxp(y) - camPx(); if (pale) R1(x - 1, f0, 4, f1 - f0, '#16161e'); R1(x, f0, pale ? 2 : 1, f1 - f0, c); };
+  if (!kr) marker(los, pale ? '#2f8bff' : '#5aa2ff');
+  if (!kr && !(P && P.opp) && GS.y + GS.togo < 100 && !GS.goal2) marker(los + GS.togo, '#ffd34d');
   if (!P) return;
   const B = P.ball, q = P.qb;
   if (P.pick) drawRoutes();
   // routes until the ball is thrown
   if (!P.preview && B.st !== 'air' && !P.carrier && !P.done) {
-    px.fillStyle = 'rgba(255,255,255,.55)';
+    px.fillStyle = pale ? '#16324a' : 'rgba(255,255,255,.55)';
     P.elig.forEach(u => { if (!u.route || u.ri >= u.route.length) return; let [ax0, ay0] = toScr(u.y, u.x, 0), n = 0;
       for (let i = u.ri; i < u.route.length; i++) { const [bx, by] = toScr(u.route[i][1], u.route[i][0], 0), L2 = Math.max(Math.abs(bx - ax0), Math.abs(by - ay0)); for (let j = 0; j < L2; j++) if (n++ % 3 === 0) px.fillRect(Math.round(ax0 + (bx - ax0) * j / L2), Math.round(ay0 + (by - ay0) * j / L2), 1, 1); ax0 = bx; ay0 = by; } });
   }
@@ -1718,10 +1809,10 @@ function drawPlay() {
   let aim = null;
   if (aiming) {
     aim = aimFrom(touch); const [sx0, sy0] = toScr(q.y, q.x, 5), [sx1, sy1] = toScr(aim.y, aim.x, 0), dist = Math.hypot(aim.x - q.x, aim.y - q.y), cyy = Math.min(sy0, sy1) - dist * 1.2;
-    px.fillStyle = '#ffffff'; for (let i = 0; i <= 36; i++) { const t = i / 36, mx = (sx0 + sx1) / 2; if (i % 2) continue; px.fillRect(Math.round((1 - t) ** 2 * sx0 + 2 * (1 - t) * t * mx + t * t * sx1) - 1, Math.round((1 - t) ** 2 * sy0 + 2 * (1 - t) * t * cyy + t * t * sy1) - 1, 2, 2); }
+    px.fillStyle = pale ? '#16324a' : '#ffffff'; for (let i = 0; i <= 36; i++) { const t = i / 36, mx = (sx0 + sx1) / 2; if (i % 2) continue; px.fillRect(Math.round((1 - t) ** 2 * sx0 + 2 * (1 - t) * t * mx + t * t * sx1) - 1, Math.round((1 - t) ** 2 * sy0 + 2 * (1 - t) * t * cyy + t * t * sy1) - 1, 2, 2); }
     px.strokeStyle = '#ffd34d'; px.lineWidth = 1; px.beginPath(); px.ellipse(sx1, sy1, 7, 3, 0, 0, Math.PI * 2); px.stroke();
   }
-  if (B.st === 'air' || B.st === 'kick') { const [lx, ly] = toScr(B.ly, B.lx, 0); px.strokeStyle = 'rgba(255,255,255,.6)'; px.lineWidth = 1; px.beginPath(); px.ellipse(lx, ly, 6, 2.5, 0, 0, Math.PI * 2); px.stroke(); }
+  if (B.st === 'air' || B.st === 'kick') { const [lx, ly] = toScr(B.ly, B.lx, 0); px.strokeStyle = pale ? '#16324a' : 'rgba(255,255,255,.6)'; px.lineWidth = 1; px.beginPath(); px.ellipse(lx, ly, 6, 2.5, 0, 0, Math.PI * 2); px.stroke(); }
   // everyone and the umpire, sorted by depth (farther across the field = drawn first)
   const Rz = P.result, post = P.post || 0, snap = P.preview || P.t < 0.3, now = performance.now();
   const items = P.off.concat(P.def).map(u => ({ d: u.x, u }));
@@ -1763,7 +1854,8 @@ function drawPlay() {
   drawFX();
 }
 function drawRoutes() {
-  const line = (pts, col, dash) => { if (pts.length < 2) return; px.strokeStyle = col; px.lineWidth = 0.9; px.lineJoin = 'round'; px.setLineDash(dash || []); px.beginPath(); pts.forEach(([x, y], i) => { const [a, b] = toScr(y, x, 0); i ? px.lineTo(a, b) : px.moveTo(a, b); }); px.stroke(); px.setLineDash([]);
+  const line = (pts, col, dash) => { if (pts.length < 2) return; px.lineJoin = 'round'; px.setLineDash(dash || []); px.beginPath(); pts.forEach(([x, y], i) => { const [a, b] = toScr(y, x, 0); i ? px.lineTo(a, b) : px.moveTo(a, b); });
+    if (paleField()) { px.strokeStyle = '#16161e'; px.lineWidth = 2.4; px.stroke(); } px.strokeStyle = col; px.lineWidth = paleField() ? 1.2 : 0.9; px.stroke(); px.setLineDash([]);
     const [x1, y1] = pts[pts.length - 2], [x2, y2] = pts[pts.length - 1], [a1, b1] = toScr(y1, x1, 0), [a2, b2] = toScr(y2, x2, 0), g = Math.atan2(b2 - b1, a2 - a1);
     px.fillStyle = col; px.beginPath(); px.moveTo(a2 + Math.cos(g) * 2, b2 + Math.sin(g) * 2); px.lineTo(a2 - 4 * Math.cos(g - 0.6), b2 - 4 * Math.sin(g - 0.6)); px.lineTo(a2 - 4 * Math.cos(g + 0.6), b2 - 4 * Math.sin(g + 0.6)); px.fill(); };
   const cap = y => Math.min(y, P.los + 26);
@@ -1807,7 +1899,7 @@ function showMatchup(a1, b1, n) {
   MATCH_ARGS = [a1, b1, n];
   const day = gameWx(a1, b1);
   MATCH.innerHTML = `<div class="mh">TONIGHT'S MATCHUP</div>
-    <div style="text-align:center;color:#fff">${esc(day.where)} · ${esc(G.wxText(day.wx))}</div>
+    <div style="text-align:center;color:#fff">${esc(day.where)} · ${G.wxIcon(day.wx)}${esc(G.wxText(day.wx))}</div>
     <div class="sides">${five(A, kA)}${five(B, kB)}</div>
     <div class="banner"><div class="tm" style="background:${kitFor(A, 'home').pri}"><b>${esc((A.city || '').toUpperCase())}</b><b>${esc(A.name.toUpperCase())}</b><span>${rec(a1)}</span></div><div class="vs">VS</div>
       <div class="tm r" style="background:${kitFor(B, 'home').pri}"><b>${esc((B.city || '').toUpperCase())}</b><b>${esc(B.name.toUpperCase())}</b><span>${rec(b1)}</span></div></div>
@@ -1841,7 +1933,7 @@ function setup() {
   setup();
 })();
 // test hooks
-window.__drive = { get P() { return P; }, endPlay: r => endPlay(r), setWx: k => setWeather({ k, t: 30, surf: 'grass', roof: 'out' }), get wx() { return WX; }, get opp() { return OPP; }, skipOpp: () => oppSkip(), get L() { return L; }, call: () => callPlay(), preview: (id, s) => { GS.opts = [{ p: PLAYS.find(x => x.id === id), s }]; GS.oi = 0; previewOpt(); }, td: () => startTD(P.qb), ret: k => startReturn(k), spr: (u, pose, f) => spriteFor(u, KH, pose, f).c.toDataURL(),  cam(y, x) { window.__camLock = [y, x]; }, get GS() { return GS; }, throwBall: (x, y) => throwBall(x, y), juke, scramble,
+window.__drive = { get P() { return P; }, endPlay: r => endPlay(r), setWx: (k, o) => setWeather(Object.assign({ k, t: 30, surf: 'grass', roof: k === 'dome' ? 'dome' : 'out' }, o)), get wx() { return WX; }, get opp() { return OPP; }, skipOpp: () => oppSkip(), get L() { return L; }, call: () => callPlay(), preview: (id, s) => { GS.opts = [{ p: PLAYS.find(x => x.id === id), s }]; GS.oi = 0; previewOpt(); }, td: () => startTD(P.qb), ret: k => startReturn(k), spr: (u, pose, f) => spriteFor(u, KH, pose, f).c.toDataURL(),  cam(y, x) { window.__camLock = [y, x]; }, get GS() { return GS; }, throwBall: (x, y) => throwBall(x, y), juke, scramble,
   // testing: run one play instantly with a scripted player; returns the result
   testReturn(kind, ai) {
     const keep = window.setTimeout; window.setTimeout = () => 0;

@@ -4281,6 +4281,23 @@ function wxText(wx) {
   const roof = wx.k === 'dome' ? (wx.roof === 'retr' ? 'Roof closed' : 'Dome') : wx.roof === 'retr' ? 'Roof open' : 'Open air';
   return WX_NAME[wx.k] + (wx.t != null ? `, ${wx.t}°F` : '') + (wx.surf ? ` · ${wx.surf === 'turf' ? 'Turf' : 'Grass'} · ${roof}` : '');
 }
+// 12x12 pixel icons. W white, G grey cloud, Y sun, B water, C ice, R roof.
+const WX_ART = {
+  clear: ['............', '.....YY.....', '..Y..YY..Y..', '...Y....Y...', '....YYYY....', '.YY.YYYY.YY.', '.YY.YYYY.YY.', '....YYYY....', '...Y....Y...', '..Y..YY..Y..', '.....YY.....', '............'],
+  dome: ['............', '.....RR.....', '.....WW.....', '...RRRRRR...', '..RRRRRRRR..', '.RRRRRRRRRR.', '.WWWWWWWWWW.', '.W.W.WW.W.W.', '.W.W.WW.W.W.', '.W.W.WW.W.W.', 'GGGGGGGGGGGG', '............'],
+  cold: ['.....WW.....', '....W..W....', '....W..W....', '....W..W....', '....WBBW....', '....WBBW....', '....WBBW....', '...WBBBBW...', '..WBBBBBBW..', '..WBBBBBBW..', '...WBBBBW...', '....WWWW....'],
+  wind: ['............', '......WW....', '.......W....', 'WWWWWWWW....', '............', 'CCCCCCCCCC..', '..........C.', '........CCC.', 'WWWWWWW.....', '......W.....', '.....WW.....', '............'],
+  rain: ['............', '....GGG.....', '..GGGGGGG...', '.GGGGGGGGGG.', 'GGGGGGGGGGGG', '.GGGGGGGGGG.', '............', '..B..B..B...', '.B..B..B....', '............', '..B..B..B...', '.B..B..B....'],
+  snow: ['.....WW.....', '..W..WW..W..', '...W.WW.W...', '....WWWW....', '.W...WW...W.', 'WWWWWWWWWWWW', 'WWWWWWWWWWWW', '.W...WW...W.', '....WWWW....', '...W.WW.W...', '..W..WW..W..', '.....WW.....'],
+  sleet: ['....GGG.....', '..GGGGGGG...', '.GGGGGGGGGG.', 'GGGGGGGGGGGG', '.GGGGGGGGGG.', '............', '..B...WW..B.', '.B....WW.B..', '............', '.WW...B...WW', '.WW..B....WW', '............'],
+  ice: ['CCCCCCCCCCCC', 'CWCCCCCCCWCC', '.CC.CCC.CCC.', '.CC.CWC.CCC.', '.C..CCC..CC.', '.C...C...CC.', '.....C...C..', '.........C..', '..C.........', '............', '..C......C..', '............']
+};
+const WX_INK = { W: '#ffffff', G: '#aab6c8', Y: '#ffd34d', B: '#4aa8ff', C: '#9fe6ff', R: '#e0915a' };
+function wxIcon(wx) {
+  const art = wx && WX_ART[wx.k]; if (!art) return '';
+  const px = art.map((row, y) => [...row].map((c, x) => WX_INK[c] ? `<rect x="${x + 1}" y="${y + 1}" width="1" height="1" fill="${WX_INK[c]}"/>` : '').join('')).join('');
+  return `<svg class="wxi" width="18" height="18" viewBox="0 0 14 14" shape-rendering="crispEdges" role="img" aria-label="${WX_NAME[wx.k]}" style="vertical-align:-4px;margin-right:5px"><rect width="14" height="14" rx="2" fill="#22344f"/>${px}</svg>`;
+}
 
 /* ---------- stadium, field and weather history ---------- */
 // venue() and climate() drive the weather above. STADIUMS and stadium() are no longer used by the game.
@@ -5358,7 +5375,7 @@ function careerLegacy(L) {
   return { score: Math.round(s), line: line && Math.round(line), pct: line ? Math.round(s / line * 100) : null, rings, jerseys, hof: p.hof || 0, verdict: C.verdict || null };
 }
 
-const API = { expPick, expAutoPick, expAutoAll, expStop, expOnClock, expCanTake, expRules, scoutSkill, STAFF_ROLES, budgetInfo, staffSpend, staffSal, staffAsk, scoutErr, medMul, scoutRead, shownOvr, revealWeek, marketOf, playerType, capPlan, minSalary, psPay, ensureAllAttrs, refreshAttrs, bodyText, careerAttrPreview, setCareerDrill, ATTR_SHORT, ATTR_KEYS, ATTR_NAME, attrs, attrOf, attrDelta, topAttr, attrSource, htText, ensureAttrs, attrFit, CAREER_STYLES, injText, injName, careerAgain, execTrade, setContract, SHAPES, contractTable, restructure, restructureInfo, june1Left, cashFor, baseFor, proLeft, careerScheme, careerStanding, careerAcceptRole, PB_SLOTS, proBowl, stadium, forecast, wxText, wxEffect, recordBook, REC_KEYS, careerSwitchOpts, careerSwitch, careerEarnings, careerCoachOpts, careerBecomeCoach, careerCoachNow, careerFrontOfficeOpts, careerToGM, NO_TEAM, CAREER_TIERS, CAREER_Q, CAREER_GRPS, CAREER_POS, CAREER_FOCUS, CAREER_PLANS, careerPreview, careerClass, startCareer, careerCreate, careerChooseReal, careerP, isCareer, careerRole, careerOffers, careerSign, careerHaggle, careerDiscount, careerRaiseInfo, careerAskRaise, careerHoldout, careerAskStart, careerRequestTrade, careerCancelTrade, careerTakeDeal, careerDeclineDeals, canTradeNow, setCareerFocus, setCareerPlan, careerGoalStatus, careerAwardRace, careerNext, careerSimYear, careerCanRetire, careerRetire, careerRanks, careerLegacy, careerTotal, hofLine, dismissAlert, STAT_NAME, COLLEGES, plog, practiceSquad, unsignedRights, psSize, psEligible, toPracticeSquad, promoteFromPS, signFromPS, signRefuserIfMoved, optionInfo, exerciseOption, declineOption, transitionTag, tagPrice, tradeablePick, rookieYears, playerFit, moraleReasons, holdoutInfo, marketFor, marketView, footballIQ, teamFit, roleTag, chemistry, gradeLetter, schemeSince, offPers, defPers, formation, startersFor, persLabel, shopBlock, setDrafts, setRealData, hasReal, rcRating, teamsAt, START_FIRST, START_LAST, DATA_LAST, committedPay, tradeVerdict, receiverWeight, pkgWeight, playerWeight, value, makeOffer, budgetFor, limitFor, deadFor, deadCharge, OFF_SCHEMES, DEF_SCHEMES, SCHEME, schemesFor, schemeFit, schemeTrend, schemeShare, schemeEdge, trendWord, setScheme, findTrades, ringEligible, retireNumber, seasonsWith, upcomingExpansion, userExpList, toggleExp, expRules, active, canIR, placeIR, irReturnInfo, activateIR, irRules, acceptDraftOffer, declineDraftOffer, slotNo, AP_SLOTS, ensureNextClass, scoutedYet, tradeLocked, lockText, ROLE_NAME, ensureStaff, staffBonus, fireCoach, hireCoach, coachAcceptP, coachWindow, takeJob, careerScore, mor, moraleWord, underpaid, renegotiate, renegotiatePrice, DEADLINE_WEEK, pastDeadline, boxLine, boxStar, salFor, fitFor, priceFor, resignPrice, offerScore, baseAsk, placeBid, withdrawBid, bidOutlook, advanceFA, interestedTeams, extInfo, extend, FA_ROUNDS, getP, allPlayers, capFor, avgSalary, capYear, faEra, ERA_INFO, money, payroll, capSpace, expiring, askPrice, tenderPrice, isRestricted, compPicks, resign, franchiseTag, letGo, matchSheet, declineSheet, sheetTargets, sendSheet, toggleProtect, planBPool, signFA, onBooks, ensureFA, marketValue, era, AWARD_NAMES, DIFF, diff, setDifficulty, DEF_VS, HURT_PENALTY, eff, canPlayHurt, depthChart, setDepth, moveDepth, resetDepth, setStarterQB, setPlayHurt, gamePlan, setGamePlan, clearGamePlan, coachFor, nextGame, ensureLeague, R, clamp, rules, EVENTS, TEAMS_1970, GRPS, STARTERS, grpOf, parseCSV, parsePFR, newLeague, roster, freeAgents, depth,
+const API = { expPick, expAutoPick, expAutoAll, expStop, expOnClock, expCanTake, expRules, scoutSkill, STAFF_ROLES, budgetInfo, staffSpend, staffSal, staffAsk, scoutErr, medMul, scoutRead, shownOvr, revealWeek, marketOf, playerType, capPlan, minSalary, psPay, ensureAllAttrs, refreshAttrs, bodyText, careerAttrPreview, setCareerDrill, ATTR_SHORT, ATTR_KEYS, ATTR_NAME, attrs, attrOf, attrDelta, topAttr, attrSource, htText, ensureAttrs, attrFit, CAREER_STYLES, injText, injName, careerAgain, execTrade, setContract, SHAPES, contractTable, restructure, restructureInfo, june1Left, cashFor, baseFor, proLeft, careerScheme, careerStanding, careerAcceptRole, PB_SLOTS, proBowl, stadium, forecast, wxText, wxIcon, wxEffect, recordBook, REC_KEYS, careerSwitchOpts, careerSwitch, careerEarnings, careerCoachOpts, careerBecomeCoach, careerCoachNow, careerFrontOfficeOpts, careerToGM, NO_TEAM, CAREER_TIERS, CAREER_Q, CAREER_GRPS, CAREER_POS, CAREER_FOCUS, CAREER_PLANS, careerPreview, careerClass, startCareer, careerCreate, careerChooseReal, careerP, isCareer, careerRole, careerOffers, careerSign, careerHaggle, careerDiscount, careerRaiseInfo, careerAskRaise, careerHoldout, careerAskStart, careerRequestTrade, careerCancelTrade, careerTakeDeal, careerDeclineDeals, canTradeNow, setCareerFocus, setCareerPlan, careerGoalStatus, careerAwardRace, careerNext, careerSimYear, careerCanRetire, careerRetire, careerRanks, careerLegacy, careerTotal, hofLine, dismissAlert, STAT_NAME, COLLEGES, plog, practiceSquad, unsignedRights, psSize, psEligible, toPracticeSquad, promoteFromPS, signFromPS, signRefuserIfMoved, optionInfo, exerciseOption, declineOption, transitionTag, tagPrice, tradeablePick, rookieYears, playerFit, moraleReasons, holdoutInfo, marketFor, marketView, footballIQ, teamFit, roleTag, chemistry, gradeLetter, schemeSince, offPers, defPers, formation, startersFor, persLabel, shopBlock, setDrafts, setRealData, hasReal, rcRating, teamsAt, START_FIRST, START_LAST, DATA_LAST, committedPay, tradeVerdict, receiverWeight, pkgWeight, playerWeight, value, makeOffer, budgetFor, limitFor, deadFor, deadCharge, OFF_SCHEMES, DEF_SCHEMES, SCHEME, schemesFor, schemeFit, schemeTrend, schemeShare, schemeEdge, trendWord, setScheme, findTrades, ringEligible, retireNumber, seasonsWith, upcomingExpansion, userExpList, toggleExp, expRules, active, canIR, placeIR, irReturnInfo, activateIR, irRules, acceptDraftOffer, declineDraftOffer, slotNo, AP_SLOTS, ensureNextClass, scoutedYet, tradeLocked, lockText, ROLE_NAME, ensureStaff, staffBonus, fireCoach, hireCoach, coachAcceptP, coachWindow, takeJob, careerScore, mor, moraleWord, underpaid, renegotiate, renegotiatePrice, DEADLINE_WEEK, pastDeadline, boxLine, boxStar, salFor, fitFor, priceFor, resignPrice, offerScore, baseAsk, placeBid, withdrawBid, bidOutlook, advanceFA, interestedTeams, extInfo, extend, FA_ROUNDS, getP, allPlayers, capFor, avgSalary, capYear, faEra, ERA_INFO, money, payroll, capSpace, expiring, askPrice, tenderPrice, isRestricted, compPicks, resign, franchiseTag, letGo, matchSheet, declineSheet, sheetTargets, sendSheet, toggleProtect, planBPool, signFA, onBooks, ensureFA, marketValue, era, AWARD_NAMES, DIFF, diff, setDifficulty, DEF_VS, HURT_PENALTY, eff, canPlayHurt, depthChart, setDepth, moveDepth, resetDepth, setStarterQB, setPlayHurt, gamePlan, setGamePlan, clearGamePlan, coachFor, nextGame, ensureLeague, R, clamp, rules, EVENTS, TEAMS_1970, GRPS, STARTERS, grpOf, parseCSV, parsePFR, newLeague, roster, freeAgents, depth,
   value, release, sign, proposeTrade, tradeVerdict, teamPicks, pickById, pickLabel, projectedOverall, pickWeight, playerWeight, ensurePicks, myDraftSlots, aiTrades, acceptOffer, rejectOffer, offerValid, cutTo, ratings, teamOverall, startRegular, canStartSeason, simWeek, simPlayoffRound, roundName,
   sortTeams, divisions, pct, startDraft, onClock, makePick, aiPick, draftUntilUser, draftAll, scoutPlayer, beginDraft, SCOUT_VISITS, endDraft, startNextSeason, leaders, potKnown, shownPot, roman, addNews,
   venue, weekMonth, climate, stadium, TEAMS_1970, EVENTS };
@@ -5951,7 +5968,7 @@ const HELP_FOR_TAB = { home: 'office', roster: 'roster', stats: 'stats', league:
 (function () {
 'use strict';
 const G = window.GG;
-const APP_VERSION = '2027-01-01b';
+const APP_VERSION = '2027-01-01c';
 let SLOT = (() => { try { return localStorage.getItem('gg-slot') === 'career' ? 'career' : 'league'; } catch (e) { return 'league'; } })();
 let L = null;                       // league
 let IM = { rosters: {}, drafts: {} }; // imported PFR data
@@ -6059,6 +6076,7 @@ const tname = t => `${t.city} ${t.name}`;
 function grade(v) { return v >= 85 ? 'g-elite' : v >= 72 ? 'g-good' : v >= 58 ? 'g-avg' : 'g-low'; }
 function rating(v) { return `<span class="rt ${grade(v)}">${Math.round(v)}</span>`; }
 function flash(s) { ui.msg = s; }
+const wxHtml = wx => G.wxIcon(wx) + esc(G.wxText(wx));
 // wraps an action's error: if there is one, the tap sounds like a "no"
 function refused(e) { if (e) ui.cue = 'no'; return e; }
 // for career asks, which answer with a message either way: ok says whether he got what he asked for
@@ -6369,7 +6387,7 @@ function lastGameCard() {
   const g = L.schedule[w][gi], home = g.h === L.user, my = home ? g.hs : g.as, op = home ? g.as : g.hs, o = L.teams[home ? g.a : g.h];
   const star = g.box && G.boxStar(g.box, L.user), sp = star ? `${star.pos} ${star.n}: ${G.boxLine(star)}` : '';
   return `<section class="card"><div class="split"><h3>Week ${w + 1}: ${my > op ? 'Win' : my < op ? 'Loss' : 'Tie'} ${my}-${op}</h3><button class="btn sm" data-act="box" data-id="w:${w}:${gi}">Box score</button></div>
-    <p class="small">${home ? 'vs' : 'at'} ${esc(o.city)}${g.ot ? ' (OT)' : ''}${g.wx ? ' · ' + esc(G.wxText(g.wx)) : ''}${sp ? ` · Top player ${esc(sp)}` : ''}</p></section>`;
+    <p class="small">${home ? 'vs' : 'at'} ${esc(o.city)}${g.ot ? ' (OT)' : ''}${g.wx ? ' · ' + wxHtml(g.wx) : ''}${sp ?` · Top player ${esc(sp)}` : ''}</p></section>`;
 }
 function vHome() {
   if (SLOT === 'career' && (!L || L.career)) return vCareer();
@@ -6393,8 +6411,8 @@ function vHome() {
         <div class="matchup"><div><div class="mu-abbr">${esc(me().abbr)}</div><div class="mu-rec">${rec(me())}</div>${rating(G.teamOverall(L, L.user))}</div>
         <div class="mu-vs">${home ? 'vs' : 'at'}</div>
         <div><div class="mu-abbr">${esc(o.abbr)}</div><div class="mu-rec">${rec(o)}</div>${rating(G.teamOverall(L, o.id))}</div></div>
-        <p class="small">${esc(G.venue(L, g.h).name)} · ${esc(G.wxText(G.forecast(L, g)))}</p>
-        <div class="row"><button class="btn primary" data-act="simWeek">Play week ${L.week + 1}</button><button class="btn" data-act="simSeason">Sim to playoffs</button></div>
+        <p class="small">${esc(G.venue(L, g.h).name)} · ${wxHtml(G.forecast(L, g))}</p>
+<div class="row"><button class="btn primary" data-act="simWeek">Play week ${L.week + 1}</button><button class="btn" data-act="simSeason">Sim to playoffs</button></div>
         <p class="small">${G.pastDeadline(L) ? 'The trade deadline has passed.' : `Trade deadline: after week ${G.DEADLINE_WEEK}${L.week === G.DEADLINE_WEEK - 1 ? ' (this is the last week to trade)' : ''}.`}</p></section>` + lastGameCard() + holdoutCard() + planCard();
     } else h += `<section class="card hero"><div class="eyebrow">Week ${L.week + 1}</div><h2>Bye week</h2><div class="row"><button class="btn primary" data-act="simWeek">Sim week</button><button class="btn" data-act="simSeason">Sim to playoffs</button></div></section>`;
     h += divTable(me().conf, me().div);
@@ -6402,7 +6420,7 @@ function vHome() {
   if (L.phase === 'playoffs') {
     const P = L.playoffs, alive = P.alive.AFC.concat(P.alive.NFC), ng = G.nextGame(L);
     h += `<section class="card hero"><div class="eyebrow">${esc(G.roundName(L))}</div><h2>${alive.includes(L.user) ? 'Still alive' : 'Watching from home'}</h2>
-      <p>Remaining: ${alive.map(id => `<b>${esc(L.teams[id].abbr)}</b>`).join(' · ')}</p>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${esc(G.wxText(G.forecast(L, ng)))}</p>` : ''}
+      <p>Remaining: ${alive.map(id => `<b>${esc(L.teams[id].abbr)}</b>`).join(' · ')}</p>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${wxHtml(G.forecast(L, ng))}</p>` : ''}
       <div class="row"><button class="btn primary" data-act="simRound">Play ${esc(G.roundName(L))}</button></div></section>`;
     h += planCard();
     h += playoffResults();
@@ -6496,7 +6514,7 @@ function boxCard(key) {
     const sec = (h, arr, f) => arr.length ? `<div class="eyebrow">${h}</div><ul class="olist">${arr.map(l => li(l, f(l))).join('')}</ul>` : '';
     return `<div><h3 class="sub">${esc(t.city)}</h3>${sec('Passing', pass, l => `${l.cmp}/${l.att}, ${l.py} yds, ${l.ptd || 0} TD, ${l.int || 0} INT`)}${sec('Rushing', rush, l => `${l.ra}-${l.ry}, ${l.rtd || 0} TD`)}${sec('Receiving', rec, l => `${l.rec}-${l.recy}, ${l.rectd || 0} TD`)}${sec('Defense', def, l => [l.sk ? l.sk + ' sk' : '', l.dint ? l.dint + ' INT' : ''].filter(Boolean).join(', '))}${sec('Kicking', k, l => l.fgm + ' FG')}</div>`;
   };
-  return `<section class="card hero box"><div class="split"><div class="eyebrow">${esc(g.wk || '')} Box score${g.wx ? ' · ' + esc(G.wxText(g.wx)) : ''}</div><button class="btn sm" data-act="box" data-id="">Close</button></div>
+  return `<section class="card hero box"><div class="split"><div class="eyebrow">${esc(g.wk || '')} Box score${g.wx ? ' · ' + wxHtml(g.wx) : ''}</div><button class="btn sm" data-act="box" data-id="">Close</button></div>
     <div class="tscroll"><table class="tbl stat"><thead><tr><th class="l">Team</th>${qh}<th>Final</th></tr></thead><tbody>${row(A, B.q[1], g.as)}${row(H, B.q[0], g.hs)}</tbody></table></div>
     <div class="tscroll"><table class="tbl stat"><thead><tr><th class="l"></th><th>${esc(A.abbr)}</th><th>${esc(H.abbr)}</th></tr></thead><tbody>${srow('Total yards', 'yds')}${srow('Passing', 'py')}${srow('Rushing', 'ry')}${srow('Interceptions thrown', 'to')}${st[0].fum != null ? srow('Fumbles lost', 'fum') : ''}${srow('Sacks', 'sk')}</tbody></table></div>
     <div class="trade">${side(g.a, A)}${side(g.h, H)}</div></section>`;
@@ -7426,7 +7444,7 @@ function cGameLine(l) {
 function cGameRow(g) {
   const i = L.career.games.indexOf(g), bx = g.gm && g.gm.box ? ` <button class="btn sm" data-act="box" data-id="c:${i}">Box</button>` : '';
   if (g.bye) return `<tr><td class="l">${g.y} W${g.wk}</td><td class="l" colspan="3">Bye</td></tr>`;
-  return `<tr><td class="l">${g.y} ${typeof g.wk === 'number' ? 'W' + g.wk : esc(g.wk)}</td><td class="l">${g.home ? 'vs' : 'at'} ${esc(L.teams[g.opp].abbr)}</td><td class="${g.res === 'W' ? 'good' : g.res === 'L' ? 'bad' : ''}">${g.res} ${g.my}-${g.op}</td><td class="l small">${g.po ? 'Playoffs' + (cGameLine(g.line || {}) ? ' · ' + esc(cGameLine(g.line)) : '') : esc(g.why || cGameLine(g.line))}${g.wx ? ` <span class="muted">· ${esc(G.wxText(g.wx))}</span>` : ''}</td><td>${bx}</td></tr>`;
+  return `<tr><td class="l">${g.y} ${typeof g.wk === 'number' ? 'W' + g.wk : esc(g.wk)}</td><td class="l">${g.home ? 'vs' : 'at'} ${esc(L.teams[g.opp].abbr)}</td><td class="${g.res === 'W' ? 'good' : g.res === 'L' ? 'bad' : ''}">${g.res} ${g.my}-${g.op}</td><td class="l small">${g.po ? 'Playoffs' + (cGameLine(g.line || {}) ? ' · ' + esc(cGameLine(g.line)) : '') : esc(g.why || cGameLine(g.line))}${g.wx ? ` <span class="muted">· ${wxHtml(g.wx)}</span>` : ''}</td><td>${bx}</td></tr>`;
 }
 function cPhaseCard(p) {
   const C = L.career, ph = L.phase;
@@ -7455,14 +7473,14 @@ function cPhaseCard(p) {
     const tid = p.team, g = tid >= 0 && L.schedule[L.week] ? L.schedule[L.week].find(x => x.h === tid || x.a === tid) : null;
     const o = g ? L.teams[g.h === tid ? g.a : g.h] : null;
     return `<section class="card hero"><div class="eyebrow">${L.year} · Week ${L.week + 1}</div><h2>${tid < 0 ? 'Free agent' : o ? `${g.h === tid ? 'vs' : 'at'} ${esc(o.city)} ${esc(o.name)}` : 'Bye week'}</h2>
-      ${tid >= 0 ? `<p>${esc(L.teams[tid].abbr)} ${rec(L.teams[tid])}${o ? ` · ${esc(o.abbr)} ${rec(o)}` : ''}</p>` : ''}${o ? `<p class="small">${esc(G.venue(L, g.h).name)} · ${esc(G.wxText(G.forecast(L, g)))}</p>` : ''}
+      ${tid >= 0 ? `<p>${esc(L.teams[tid].abbr)} ${rec(L.teams[tid])}${o ? ` · ${esc(o.abbr)} ${rec(o)}` : ''}</p>` : ''}${o ? `<p class="small">${esc(G.venue(L, g.h).name)} · ${wxHtml(G.forecast(L, g))}</p>` : ''}
       <div class="row"><button class="btn primary" data-act="cNext">${o ? 'Play the game' : 'Sim the week'}</button><button class="btn" data-act="cNext" data-id="season">Sim to the playoffs</button></div></section>`
       + (p.team === -1 ? cOffersCard(G.careerOffers(L)) : '');
   }
   if (ph === 'playoffs') {
     const P = L.playoffs, alive = P.alive.AFC.concat(P.alive.NFC), mine = p.team >= 0 && alive.includes(p.team);
     const ng = mine && p.team === L.user ? G.nextGame(L) : null;
-    return `<section class="card hero"><div class="eyebrow">${esc(G.roundName(L))}</div><h2>${mine ? 'Still alive' : 'Watching from home'}</h2>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${esc(G.wxText(G.forecast(L, ng)))}</p>` : ''}
+    return `<section class="card hero"><div class="eyebrow">${esc(G.roundName(L))}</div><h2>${mine ? 'Still alive' : 'Watching from home'}</h2>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${wxHtml(G.forecast(L, ng))}</p>` : ''}
       <div class="row"><button class="btn primary" data-act="cNext">Play the ${esc(G.roundName(L))}</button><button class="btn" data-act="cNext" data-id="season">Sim the rest</button></div></section>`;
   }
   if (ph === 'season-over') {

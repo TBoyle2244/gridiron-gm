@@ -2,7 +2,7 @@
 (function () {
 'use strict';
 const G = window.GG;
-const APP_VERSION = '2027-01-01b';
+const APP_VERSION = '2027-01-01c';
 let SLOT = (() => { try { return localStorage.getItem('gg-slot') === 'career' ? 'career' : 'league'; } catch (e) { return 'league'; } })();
 let L = null;                       // league
 let IM = { rosters: {}, drafts: {} }; // imported PFR data
@@ -110,6 +110,7 @@ const tname = t => `${t.city} ${t.name}`;
 function grade(v) { return v >= 85 ? 'g-elite' : v >= 72 ? 'g-good' : v >= 58 ? 'g-avg' : 'g-low'; }
 function rating(v) { return `<span class="rt ${grade(v)}">${Math.round(v)}</span>`; }
 function flash(s) { ui.msg = s; }
+const wxHtml = wx => G.wxIcon(wx) + esc(G.wxText(wx));
 // wraps an action's error: if there is one, the tap sounds like a "no"
 function refused(e) { if (e) ui.cue = 'no'; return e; }
 // for career asks, which answer with a message either way: ok says whether he got what he asked for
@@ -420,7 +421,7 @@ function lastGameCard() {
   const g = L.schedule[w][gi], home = g.h === L.user, my = home ? g.hs : g.as, op = home ? g.as : g.hs, o = L.teams[home ? g.a : g.h];
   const star = g.box && G.boxStar(g.box, L.user), sp = star ? `${star.pos} ${star.n}: ${G.boxLine(star)}` : '';
   return `<section class="card"><div class="split"><h3>Week ${w + 1}: ${my > op ? 'Win' : my < op ? 'Loss' : 'Tie'} ${my}-${op}</h3><button class="btn sm" data-act="box" data-id="w:${w}:${gi}">Box score</button></div>
-    <p class="small">${home ? 'vs' : 'at'} ${esc(o.city)}${g.ot ? ' (OT)' : ''}${g.wx ? ' · ' + esc(G.wxText(g.wx)) : ''}${sp ? ` · Top player ${esc(sp)}` : ''}</p></section>`;
+    <p class="small">${home ? 'vs' : 'at'} ${esc(o.city)}${g.ot ? ' (OT)' : ''}${g.wx ? ' · ' + wxHtml(g.wx) : ''}${sp ?` · Top player ${esc(sp)}` : ''}</p></section>`;
 }
 function vHome() {
   if (SLOT === 'career' && (!L || L.career)) return vCareer();
@@ -444,8 +445,8 @@ function vHome() {
         <div class="matchup"><div><div class="mu-abbr">${esc(me().abbr)}</div><div class="mu-rec">${rec(me())}</div>${rating(G.teamOverall(L, L.user))}</div>
         <div class="mu-vs">${home ? 'vs' : 'at'}</div>
         <div><div class="mu-abbr">${esc(o.abbr)}</div><div class="mu-rec">${rec(o)}</div>${rating(G.teamOverall(L, o.id))}</div></div>
-        <p class="small">${esc(G.venue(L, g.h).name)} · ${esc(G.wxText(G.forecast(L, g)))}</p>
-        <div class="row"><button class="btn primary" data-act="simWeek">Play week ${L.week + 1}</button><button class="btn" data-act="simSeason">Sim to playoffs</button></div>
+        <p class="small">${esc(G.venue(L, g.h).name)} · ${wxHtml(G.forecast(L, g))}</p>
+<div class="row"><button class="btn primary" data-act="simWeek">Play week ${L.week + 1}</button><button class="btn" data-act="simSeason">Sim to playoffs</button></div>
         <p class="small">${G.pastDeadline(L) ? 'The trade deadline has passed.' : `Trade deadline: after week ${G.DEADLINE_WEEK}${L.week === G.DEADLINE_WEEK - 1 ? ' (this is the last week to trade)' : ''}.`}</p></section>` + lastGameCard() + holdoutCard() + planCard();
     } else h += `<section class="card hero"><div class="eyebrow">Week ${L.week + 1}</div><h2>Bye week</h2><div class="row"><button class="btn primary" data-act="simWeek">Sim week</button><button class="btn" data-act="simSeason">Sim to playoffs</button></div></section>`;
     h += divTable(me().conf, me().div);
@@ -453,7 +454,7 @@ function vHome() {
   if (L.phase === 'playoffs') {
     const P = L.playoffs, alive = P.alive.AFC.concat(P.alive.NFC), ng = G.nextGame(L);
     h += `<section class="card hero"><div class="eyebrow">${esc(G.roundName(L))}</div><h2>${alive.includes(L.user) ? 'Still alive' : 'Watching from home'}</h2>
-      <p>Remaining: ${alive.map(id => `<b>${esc(L.teams[id].abbr)}</b>`).join(' · ')}</p>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${esc(G.wxText(G.forecast(L, ng)))}</p>` : ''}
+      <p>Remaining: ${alive.map(id => `<b>${esc(L.teams[id].abbr)}</b>`).join(' · ')}</p>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${wxHtml(G.forecast(L, ng))}</p>` : ''}
       <div class="row"><button class="btn primary" data-act="simRound">Play ${esc(G.roundName(L))}</button></div></section>`;
     h += planCard();
     h += playoffResults();
@@ -547,7 +548,7 @@ function boxCard(key) {
     const sec = (h, arr, f) => arr.length ? `<div class="eyebrow">${h}</div><ul class="olist">${arr.map(l => li(l, f(l))).join('')}</ul>` : '';
     return `<div><h3 class="sub">${esc(t.city)}</h3>${sec('Passing', pass, l => `${l.cmp}/${l.att}, ${l.py} yds, ${l.ptd || 0} TD, ${l.int || 0} INT`)}${sec('Rushing', rush, l => `${l.ra}-${l.ry}, ${l.rtd || 0} TD`)}${sec('Receiving', rec, l => `${l.rec}-${l.recy}, ${l.rectd || 0} TD`)}${sec('Defense', def, l => [l.sk ? l.sk + ' sk' : '', l.dint ? l.dint + ' INT' : ''].filter(Boolean).join(', '))}${sec('Kicking', k, l => l.fgm + ' FG')}</div>`;
   };
-  return `<section class="card hero box"><div class="split"><div class="eyebrow">${esc(g.wk || '')} Box score${g.wx ? ' · ' + esc(G.wxText(g.wx)) : ''}</div><button class="btn sm" data-act="box" data-id="">Close</button></div>
+  return `<section class="card hero box"><div class="split"><div class="eyebrow">${esc(g.wk || '')} Box score${g.wx ? ' · ' + wxHtml(g.wx) : ''}</div><button class="btn sm" data-act="box" data-id="">Close</button></div>
     <div class="tscroll"><table class="tbl stat"><thead><tr><th class="l">Team</th>${qh}<th>Final</th></tr></thead><tbody>${row(A, B.q[1], g.as)}${row(H, B.q[0], g.hs)}</tbody></table></div>
     <div class="tscroll"><table class="tbl stat"><thead><tr><th class="l"></th><th>${esc(A.abbr)}</th><th>${esc(H.abbr)}</th></tr></thead><tbody>${srow('Total yards', 'yds')}${srow('Passing', 'py')}${srow('Rushing', 'ry')}${srow('Interceptions thrown', 'to')}${st[0].fum != null ? srow('Fumbles lost', 'fum') : ''}${srow('Sacks', 'sk')}</tbody></table></div>
     <div class="trade">${side(g.a, A)}${side(g.h, H)}</div></section>`;
@@ -1477,7 +1478,7 @@ function cGameLine(l) {
 function cGameRow(g) {
   const i = L.career.games.indexOf(g), bx = g.gm && g.gm.box ? ` <button class="btn sm" data-act="box" data-id="c:${i}">Box</button>` : '';
   if (g.bye) return `<tr><td class="l">${g.y} W${g.wk}</td><td class="l" colspan="3">Bye</td></tr>`;
-  return `<tr><td class="l">${g.y} ${typeof g.wk === 'number' ? 'W' + g.wk : esc(g.wk)}</td><td class="l">${g.home ? 'vs' : 'at'} ${esc(L.teams[g.opp].abbr)}</td><td class="${g.res === 'W' ? 'good' : g.res === 'L' ? 'bad' : ''}">${g.res} ${g.my}-${g.op}</td><td class="l small">${g.po ? 'Playoffs' + (cGameLine(g.line || {}) ? ' · ' + esc(cGameLine(g.line)) : '') : esc(g.why || cGameLine(g.line))}${g.wx ? ` <span class="muted">· ${esc(G.wxText(g.wx))}</span>` : ''}</td><td>${bx}</td></tr>`;
+  return `<tr><td class="l">${g.y} ${typeof g.wk === 'number' ? 'W' + g.wk : esc(g.wk)}</td><td class="l">${g.home ? 'vs' : 'at'} ${esc(L.teams[g.opp].abbr)}</td><td class="${g.res === 'W' ? 'good' : g.res === 'L' ? 'bad' : ''}">${g.res} ${g.my}-${g.op}</td><td class="l small">${g.po ? 'Playoffs' + (cGameLine(g.line || {}) ? ' · ' + esc(cGameLine(g.line)) : '') : esc(g.why || cGameLine(g.line))}${g.wx ? ` <span class="muted">· ${wxHtml(g.wx)}</span>` : ''}</td><td>${bx}</td></tr>`;
 }
 function cPhaseCard(p) {
   const C = L.career, ph = L.phase;
@@ -1506,14 +1507,14 @@ function cPhaseCard(p) {
     const tid = p.team, g = tid >= 0 && L.schedule[L.week] ? L.schedule[L.week].find(x => x.h === tid || x.a === tid) : null;
     const o = g ? L.teams[g.h === tid ? g.a : g.h] : null;
     return `<section class="card hero"><div class="eyebrow">${L.year} · Week ${L.week + 1}</div><h2>${tid < 0 ? 'Free agent' : o ? `${g.h === tid ? 'vs' : 'at'} ${esc(o.city)} ${esc(o.name)}` : 'Bye week'}</h2>
-      ${tid >= 0 ? `<p>${esc(L.teams[tid].abbr)} ${rec(L.teams[tid])}${o ? ` · ${esc(o.abbr)} ${rec(o)}` : ''}</p>` : ''}${o ? `<p class="small">${esc(G.venue(L, g.h).name)} · ${esc(G.wxText(G.forecast(L, g)))}</p>` : ''}
+      ${tid >= 0 ? `<p>${esc(L.teams[tid].abbr)} ${rec(L.teams[tid])}${o ? ` · ${esc(o.abbr)} ${rec(o)}` : ''}</p>` : ''}${o ? `<p class="small">${esc(G.venue(L, g.h).name)} · ${wxHtml(G.forecast(L, g))}</p>` : ''}
       <div class="row"><button class="btn primary" data-act="cNext">${o ? 'Play the game' : 'Sim the week'}</button><button class="btn" data-act="cNext" data-id="season">Sim to the playoffs</button></div></section>`
       + (p.team === -1 ? cOffersCard(G.careerOffers(L)) : '');
   }
   if (ph === 'playoffs') {
     const P = L.playoffs, alive = P.alive.AFC.concat(P.alive.NFC), mine = p.team >= 0 && alive.includes(p.team);
     const ng = mine && p.team === L.user ? G.nextGame(L) : null;
-    return `<section class="card hero"><div class="eyebrow">${esc(G.roundName(L))}</div><h2>${mine ? 'Still alive' : 'Watching from home'}</h2>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${esc(G.wxText(G.forecast(L, ng)))}</p>` : ''}
+    return `<section class="card hero"><div class="eyebrow">${esc(G.roundName(L))}</div><h2>${mine ? 'Still alive' : 'Watching from home'}</h2>${ng ? `<p class="small">${ng.neutral || ng.h === L.user ? 'vs' : 'at'} ${esc(L.teams[ng.h === L.user ? ng.a : ng.h].city)} · ${esc(ng.neutral ? 'Neutral site' : G.venue(L, ng.h).name)} · ${wxHtml(G.forecast(L, ng))}</p>` : ''}
       <div class="row"><button class="btn primary" data-act="cNext">Play the ${esc(G.roundName(L))}</button><button class="btn" data-act="cNext" data-id="season">Sim the rest</button></div></section>`;
   }
   if (ph === 'season-over') {
