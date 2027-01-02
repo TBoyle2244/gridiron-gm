@@ -213,7 +213,7 @@ function newGame(myId, opId, n) {
   me = teamData(myId); op = teamData(opId); setKits(KIT);
   GS = { ko: true, n: n > 4 || n === 3 ? n : 5, poss: 0, q: 1, clock: (n > 4 || n === 3 ? n : 5) * 60, qLen: (n > 4 || n === 3 ? n : 5) * 60, running: false, to: 3, runCap: 15, my: 0, them: 0, y: 25, down: 1, togo: 10, mode: 'call', log: [], stats: {}, oppLog: [], year: L.year, over: false, twoPt: L.year >= 1994 };
   $('#tA').innerHTML = `<span>${esc(me.abbr)}</span><span class="sc" id="s1">0</span>`; $('#tB').innerHTML = `<span class="sc" id="s2">0</span><span>${esc(op.abbr)}</span>`;
-  setWeather(); const wl = wxLabel(); if (wl && WX.k !== 'clear') setTimeout(() => flash(wl, 1800), 400);
+  setWeather(); const wl = wxLabel(); if (wl) setTimeout(() => flash(wl, 1800), 400);
   callPlay();
 }
 const st = (p, k, v) => { if (!p || !p.id) return; const s = GS.stats[p.id] || (GS.stats[p.id] = { p, pa: 0, pc: 0, py: 0, ptd: 0, pi: 0, ra: 0, ry: 0, rtd: 0, rc: 0, rcy: 0, rctd: 0 }); s[k] += v; };
@@ -252,7 +252,7 @@ function sheetH() { const s = $('#sheet'); return s && s.style.display !== 'none
 
 /* ---------- play setup ---------- */
 let P = null; // the live play
-function makeUnit(role, who, x, y, side) { return { role, who, x, y, vx: 0, vy: 0, side, sp: spd(role, speedOf(who)) * (WXE.spd || 1), route: null, ri: 0, sx: x, sy: y, block: 0, stun: 0, trail: [] }; }
+function makeUnit(role, who, x, y, side) { return { role, who, x, y, vx: 0, vy: 0, side, sp: spd(role, speedOf(who)) * WXE.spd, route: null, ri: 0, sx: x, sy: y, block: 0, stun: 0, trail: [] }; }
 function setupPlay(play, side) {
   const los = GS.y, F = me.F, off = [], def = [], mid = W / 2;
   [-6.2, -3.1, 0, 3.1, 6.2].forEach((dx, i) => off.push(makeUnit('OL', me.OL[i], mid + dx, los - 0.7, 'o')));
@@ -429,7 +429,7 @@ function slide() { const c = P.carrier; if (!c) return; endPlay({ kind: 'tackle'
 /* ---------- simulation step ---------- */
 function steer(u, tx, ty, sp, dt, acc) {
   const dx = tx - u.x, dy = ty - u.y, d = Math.hypot(dx, dy) || 1;
-  const vx = dx / d * sp, vy = dy / d * sp, a = (acc || 14) * 1.25 * dt;
+  const vx = dx / d * sp, vy = dy / d * sp, a = (acc || 14) * 1.25 * WXE.grip * dt;
   let ex = vx - u.vx, ey = vy - u.vy; const e = Math.hypot(ex, ey);
   if (e > a) { ex *= a / e; ey *= a / e; }
   u.vx += ex; u.vy += ey;
@@ -770,10 +770,11 @@ function snapPlay() { if (!P || !P.pick) return; SND.snap(); P.pick = false; P.p
 function routeSvg() { return ''; }
 function fourthDown() {
   const dist = 100 - GS.y + 17, fg = dist <= 58;
-  const pFG = clamp(1.04 - (dist - 20) * 0.019 * clamp(1 - (rt(me.K, 'kpw') - 70) * 0.006, 0.8, 1.2) + (rt(me.K, 'kac') - 70) * 0.005 - (GS.year < 1990 ? 0.08 : 0), 0.05, 0.99);
+  const pFG = clamp(1.04 - (dist - 20) * 0.019 * clamp(1 - (rt(me.K, 'kpw') - 70) * 0.006, 0.8, 1.2) + (rt(me.K, 'kac') - 70) * 0.005 - (GS.year < 1990 ? 0.08 : 0), 0.05, 0.99) * WXE.fg;
+  GS.pFG = pFG;
   sheet(`<h3>4th & ${Math.round(GS.togo)} at the ${GS.y < 50 ? 'own ' + Math.round(GS.y) : 'opponent ' + Math.round(100 - GS.y)}</h3>
     <div class="row"><button class="big" data-act="gofor">Go for it</button>${GS.y < 60 ? '<button class="big alt" data-act="punt">Punt</button>' : ''}${fg ? `<button class="big alt" data-act="fg">Field goal (${Math.round(dist)} yds, ${Math.round(pFG * 100)}%)</button>` : ''}</div>`);
-  GS.pFG = pFG; GS.fgDist = dist;
+  GS.fgDist = dist;
 }
 function patChoice() {
   if (!GS.twoPt) { kickPAT(); return; }
@@ -785,7 +786,7 @@ function patChoice() {
 let KICK = null, KK = null;
 function kickMeter(title, p, dist, done) {
   const K = me.K, kpw = rt(K, 'kpw'), kac = rt(K, 'kac');
-  const range = clamp(53 + (kpw - 50) * 0.4 - (GS.year < 1975 ? 3 : 0), 46, 68);
+  const range = clamp(53 + (kpw - 50) * 0.4 - (GS.year < 1975 ? 3 : 0), 46, 68) * WXE.leg;
   const spot = 100 - (dist - 17) - 7, mid = W / 2, los = spot + 7;
   const off = [], def = [];
   [-6.2, -3.1, 0, 3.1, 6.2].forEach((dx, i) => off.push(makeUnit('OL', me.OL[i] || me.OL[0], mid + dx, los - 0.7, 'o')));
@@ -807,7 +808,7 @@ function kickDrag(py) { if (!KK || !KK.hold) return; KK.aim = clamp(KK.aim0 + (p
 function kickRelease() {
   if (!KK || !KK.hold || KK.phase !== 'aim') return;
   const pw = kickPower(); KK.hold = false; KK.p = pw; const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 1.15;
-  const carry = pw * KK.range * (1 + g() * 0.025), sd = (0.6 + KK.dist * 0.035) * clamp(1.4 - (KK.kac - 50) * 0.012, 0.7, 1.6) + (pw > 0.94 ? 0.9 : 0);
+  const carry = pw * KK.range * (1 + g() * 0.025), sd = (0.6 + KK.dist * 0.035) * clamp(1.4 - (KK.kac - 50) * 0.012, 0.7, 1.6) * WXE.kick + (pw > 0.94 ? 0.9 : 0);
   const lat = KK.aim + g() * sd, short = carry < KK.dist, wide = Math.abs(lat) > 3.08;
   KK.res = { carry, lat, good: !short && !wide, short, wide };
   KK.phase = 'fly'; KK.f0 = performance.now(); SND.kick(); if (GS && !KK.pat) useClock(4); KK.tof = 0.9 + carry / 55; tip('');
@@ -1012,22 +1013,42 @@ function sndIcon() {
 sndIcon();
 for (const ev of ['pageshow', 'storage']) window.addEventListener(ev, () => { BAND.sync(); sndIcon(); });
 /* ---------- weather on the field ---------- */
-let WX = { k: 'clear' }, WXE = { spd: 1, drop: 0, fum: 0, acc: 1 }, WXP = [];
-function setWeather() {
-  try { WX = (G.forecast && L.teams[me.id] && G.forecast(L, { h: me.id, a: op.id })) || { k: 'clear' }; } catch (e) { WX = { k: 'clear' }; }
-  WXE = WX.k === 'snow' ? { spd: 0.94, drop: 0.06, fum: 0.012, acc: 1.2 } : WX.k === 'rain' ? { spd: 0.97, drop: 0.05, fum: 0.01, acc: 1.12 } : WX.k === 'wind' ? { spd: 1, drop: 0.02, fum: 0, acc: 1.3 } : WX.k === 'cold' ? { spd: 0.99, drop: 0.02, fum: 0.004, acc: 1.05 } : { spd: 1, drop: 0, fum: 0, acc: 1 };
+// For the art: WX is this game's weather { k, t, surf: 'grass'|'turf', roof } (see forecast in engine.js), WXE how it plays.
+// spd and grip: footing. drop, fum: ball handling. acc: throws. leg, kick: kick distance and spray. td, fg: simulated drives.
+const WX_PLAY = {
+  clear: {},
+  cold: { spd: 0.99, drop: 0.02, fum: 0.004, acc: 1.05, leg: 0.97, kick: 1.05, td: 0.01, fg: 0.97 },
+  wind: { drop: 0.01, acc: 1.2, leg: 0.96, kick: 1.35, td: 0.01, fg: 0.85 },
+  rain: { spd: 0.99, grip: 0.97, drop: 0.025, fum: 0.016, acc: 1.06, leg: 0.97, kick: 1.1, td: 0.015, fg: 0.95 },
+  snow: { spd: 0.98, grip: 0.95, drop: 0.035, fum: 0.018, acc: 1.08, leg: 0.94, kick: 1.2, td: 0.025, fg: 0.88 },
+  sleet: { spd: 0.98, grip: 0.95, drop: 0.04, fum: 0.019, acc: 1.08, leg: 0.94, kick: 1.2, td: 0.025, fg: 0.89 },
+  ice: { spd: 0.98, grip: 0.93, drop: 0.04, fum: 0.02, acc: 1.08, leg: 0.94, kick: 1.2, td: 0.03, fg: 0.88 }
+};
+const wxPlay = k => Object.assign({ spd: 1, grip: 1, drop: 0, fum: 0, acc: 1, leg: 1, kick: 1, td: 0, fg: 1 }, WX_PLAY[k]);
+let WX = { k: 'clear' }, WXE = wxPlay('clear'), WXP = [];
+// Your scheduled game keeps its real home team and weather; any other matchup is at the first team's home this week.
+function gameWx(a, b) {
+  try {
+    const ng = L.phase && G.nextGame(L), g = ng && [ng.h, ng.a].includes(a) && [ng.h, ng.a].includes(b) ? ng : { h: a, a: b };
+    return { wx: G.forecast(L, g), where: g.neutral ? 'Neutral site' : G.venue(L, g.h).name };
+  } catch (e) { return { wx: { k: 'clear' }, where: '' }; }
+}
+function setWeather(wx) {
+  WX = wx || gameWx(me.id, op.id).wx;
+  WXE = wxPlay(WX.k);
   WXP = [];
-  const n = WX.k === 'snow' ? 140 : WX.k === 'rain' ? 160 : WX.k === 'wind' ? 26 : 0;
+  const n = { snow: 140, sleet: 160, rain: 160, ice: 110, wind: 26 }[WX.k] || 0;
   for (let i = 0; i < n; i++) WXP.push({ x: Math.random() * PW, y: Math.random() * PH, v: 0.6 + Math.random() * 0.8 });
 }
 function wxLabel() { try { return G.wxText ? G.wxText(WX) : ''; } catch (e) { return ''; } }
 function drawWeather(dt) {
   if (!WXP.length) return;
-  if (WX.k === 'snow') { px.fillStyle = 'rgba(255,255,255,.07)'; px.fillRect(0, 0, PW, PH); }
-  if (WX.k === 'rain') { px.fillStyle = 'rgba(20,30,50,.12)'; px.fillRect(0, 0, PW, PH); }
+  const look = WX.k === 'sleet' ? 'snow' : WX.k === 'ice' ? 'rain' : WX.k;
+  if (look === 'snow') { px.fillStyle = 'rgba(255,255,255,.07)'; px.fillRect(0, 0, PW, PH); }
+  if (look === 'rain') { px.fillStyle = 'rgba(20,30,50,.12)'; px.fillRect(0, 0, PW, PH); }
   WXP.forEach(p => {
-    if (WX.k === 'snow') { p.y += 18 * p.v * dt; p.x += Math.sin((p.y + p.v * 50) / 18) * 6 * dt - 4 * dt; px.fillStyle = 'rgba(255,255,255,.9)'; px.fillRect(Math.round(p.x), Math.round(p.y), p.v > 1.1 ? 2 : 1, p.v > 1.1 ? 2 : 1); }
-    else if (WX.k === 'rain') { p.y += 160 * p.v * dt; p.x -= 40 * p.v * dt; px.fillStyle = 'rgba(190,210,255,.55)'; px.fillRect(Math.round(p.x), Math.round(p.y), 1, 4); px.fillRect(Math.round(p.x) - 1, Math.round(p.y) + 3, 1, 2); }
+    if (look === 'snow') { p.y += 18 * p.v * dt; p.x += Math.sin((p.y + p.v * 50) / 18) * 6 * dt - 4 * dt; px.fillStyle = 'rgba(255,255,255,.9)'; px.fillRect(Math.round(p.x), Math.round(p.y), p.v > 1.1 ? 2 : 1, p.v > 1.1 ? 2 : 1); }
+    else if (look === 'rain') { p.y += 160 * p.v * dt; p.x -= 40 * p.v * dt; px.fillStyle = 'rgba(190,210,255,.55)'; px.fillRect(Math.round(p.x), Math.round(p.y), 1, 4); px.fillRect(Math.round(p.x) - 1, Math.round(p.y) + 3, 1, 2); }
     else { p.x -= 120 * p.v * dt; px.fillStyle = 'rgba(255,255,255,.35)'; px.fillRect(Math.round(p.x), Math.round(p.y), 10, 1); }
     if (p.y > PH) { p.y = -4; p.x = Math.random() * PW; } if (p.x < -12) { p.x = PW + 4; p.y = Math.random() * PH; } if (p.x > PW + 12) p.x = -4;
   });
@@ -1074,7 +1095,7 @@ function simOpp(how, spot) {
   let start = how === 'half' ? 25 : how === 'int' ? 100 - spot : how === 'downs' ? 100 - spot : how === 'punt' ? spot : how === 'safety' ? 30 : 25;
   start = clamp(start, 5, 95);
   const edge = (op.off - me.def) * 0.012, fp = (start - 25) * 0.004;
-  const pTD = clamp(0.2 + edge + fp, 0.05, 0.55), pFG = clamp(0.15 + edge * 0.5 + fp * 0.6, 0.05, 0.3), pTO = clamp(0.13 - edge * 0.5, 0.04, 0.25);
+  const pTD = clamp(0.2 + edge + fp, 0.05, 0.55) - WXE.td, pFG = clamp(0.15 + edge * 0.5 + fp * 0.6, 0.05, 0.3) * WXE.fg, pTO = clamp(0.13 - edge * 0.5, 0.04, 0.25) + WXE.fum * 2;
   const r = Math.random(), qb = op.QB.last, rb = op.RB[0].last, wr = op.WR[0].last, plays = Math.round(rnd(4, 11));
   let msg, next = 25, yds = 0;
   const cut = useClock(plays * rnd(12, 18));
@@ -1106,6 +1127,7 @@ function finish(last) {
     ${rush.map(s => `<tr><td>${esc(s.p.name)} rushing</td><td>${s.ra}</td><td>${Math.round(s.ry)} yds</td><td>${s.rtd} TD</td></tr>`).join('')}
     ${rec.map(s => `<tr><td>${esc(s.p.name)} receiving</td><td>${s.rc}</td><td>${Math.round(s.rcy)} yds</td><td>${s.rctd} TD</td></tr>`).join('')}
     </table></div>
+    <p class="note">${esc(gameWx(me.id, op.id).where)} · ${esc(wxLabel())}</p>
     <p class="note">Preview: this game isn't saved to your league yet.</p>
     <div class="row"><button class="big" data-act="again">Play again</button><button class="big alt" data-act="setup">Pick teams</button></div>
     <div class="row" style="margin-top:8px"><a class="big alt" href="./" style="text-align:center;text-decoration:none">Back to Gridiron GM</a></div>`);
@@ -1114,10 +1136,10 @@ function simDrive() {
   // quick result for your drive, from your offense against their defense
   const edge = (me.off - op.def) * 0.012, fp = (GS.y - 25) * 0.004, r = Math.random();
   useClock(rnd(4, 10) * 15);
-  const pTD = clamp(0.22 + edge + fp, 0.06, 0.6), pFG = clamp(0.16 + fp * 0.5, 0.05, 0.32);
+  const pTD = clamp(0.22 + edge + fp, 0.06, 0.6) - WXE.td, pFG = clamp(0.16 + fp * 0.5, 0.05, 0.32) * WXE.fg;
   if (r < pTD) { GS.my += 7; flash('Simmed: touchdown', 1200); setTimeout(() => endDrive('score'), 1200); }
   else if (r < pTD + pFG) { GS.my += 3; flash('Simmed: field goal', 1200); setTimeout(() => endDrive('score'), 1200); }
-  else if (r < 0.9) { flash('Simmed: punt', 1200); setTimeout(() => endDrive('punt', Math.round(rnd(8, 30))), 1200); }
+  else if (r < 0.9 - WXE.fum * 2) { flash('Simmed: punt', 1200); setTimeout(() => endDrive('punt', Math.round(rnd(8, 30))), 1200); }
   else { flash('Simmed: turnover', 1200); setTimeout(() => endDrive('int', clamp(GS.y + rnd(5, 25), 10, 90)), 1200); }
   scoreBar();
 }
@@ -1161,7 +1183,7 @@ function press(e) {
   else if (k === 'dive') dive();
   else if (k === 'simdrive') { sheet(''); $('#pcard').style.display = 'none'; if (P) P.pick = false; simDrive(); }
   else if (k === 'gofor') { sheet(''); showPlays(); }
-  else if (k === 'punt') { sheet(''); SND.kick(); const gross = Math.round(rnd(38, 52)), land = GS.y + gross; let txt, spot; if (land >= 100) { spot = 20; txt = `Punt ${gross} yards into the end zone: touchback`; } else { const fc = land > 88 || Math.random() < 0.3, ret = fc ? 0 : Math.max(0, Math.round(rnd(-2, 14) + (op.avg('DB') - 65) * 0.1)); spot = clamp(100 - land + ret, 1, 60); txt = fc ? `Punt ${gross} yards, fair catch at the ${Math.round(100 - land)}` : `Punt ${gross} yards, returned ${ret}`; } flash(txt, 1500); setTimeout(() => endDrive('punt', spot), 1500); }
+  else if (k === 'punt') { sheet(''); SND.kick(); const gross = Math.round(rnd(38, 52) * WXE.leg), land = GS.y + gross; let txt, spot; if (land >= 100) { spot = 20; txt = `Punt ${gross} yards into the end zone: touchback`; } else { const fc = land > 88 || Math.random() < 0.3, ret = fc ? 0 : Math.max(0, Math.round(rnd(-2, 14) + (op.avg('DB') - 65) * 0.1)); spot = clamp(100 - land + ret, 1, 60); txt = fc ? `Punt ${gross} yards, fair catch at the ${Math.round(100 - land)}` : `Punt ${gross} yards, returned ${ret}`; } flash(txt, 1500); setTimeout(() => endDrive('punt', spot), 1500); }
   else if (k === 'fg') { sheet(''); kickMeter(`${Math.round(GS.fgDist)}-yard field goal · ${esc(me.K.name)}`, GS.pFG, GS.fgDist, (good, m, r) => { flash(good ? `${Math.round(GS.fgDist)}-yard field goal is good!` : r && r.short ? 'Field goal no good: short' : `Field goal no good: wide ${m < 0.5 ? 'left' : 'right'}`, 900); if (good) GS.my += 3; scoreBar(); setTimeout(() => endDrive(good ? 'score' : 'downs', good ? 0 : GS.y), 900); }); }
   else if (k === 'pat') { sheet(''); kickPAT(); }
   else if (k === 'two') { sheet(''); GS.goal2 = true; GS.y = 98; GS.down = 1; GS.togo = 2; scoreBar(); showPlays(); }
@@ -1783,7 +1805,9 @@ function showMatchup(a1, b1, n) {
       if (k === 'back') { MATCH.remove(); MATCH = null; setup(); return; }
       KIT = k; showMatchup(MATCH_ARGS[0], MATCH_ARGS[1], MATCH_ARGS[2]); }); }
   MATCH_ARGS = [a1, b1, n];
+  const day = gameWx(a1, b1);
   MATCH.innerHTML = `<div class="mh">TONIGHT'S MATCHUP</div>
+    <div style="text-align:center;color:#fff">${esc(day.where)} · ${esc(G.wxText(day.wx))}</div>
     <div class="sides">${five(A, kA)}${five(B, kB)}</div>
     <div class="banner"><div class="tm" style="background:${kitFor(A, 'home').pri}"><b>${esc((A.city || '').toUpperCase())}</b><b>${esc(A.name.toUpperCase())}</b><span>${rec(a1)}</span></div><div class="vs">VS</div>
       <div class="tm r" style="background:${kitFor(B, 'home').pri}"><b>${esc((B.city || '').toUpperCase())}</b><b>${esc(B.name.toUpperCase())}</b><span>${rec(b1)}</span></div></div>
@@ -1801,7 +1825,7 @@ function setup() {
   $('#tA').innerHTML = esc(L.teams[myId].abbr); $('#tB').innerHTML = esc(L.teams[opId].abbr); $('#mid').innerHTML = `<b>Play the Game</b>${L.year} · preview`;
   sheet(`<div class="setup"><div><h3>Play the Game · preview</h3>
     <p>${demo ? 'No saved league on this device, so this uses a sample league with made-up players.' : `Using your saved ${L.year} league: real players and ratings.`} You play offense; their drives are simulated against your defense.</p>
-    <p class="note"><b>The clock:</b> four quarters on a game clock. It runs during plays and keeps running while you pick the next play (up to 15 seconds), unless the last play stopped it (incomplete, out of bounds, a score, a turnover). Tap <b>Stop clock</b> to use one of your 3 timeouts each half. Their drives use clock too, and they get the ball to start the second half. Weather from your league (rain, snow, wind) shows on the field and makes the ball harder to hold and throw. The <b>Music</b> and <b>Effects</b> buttons at the top right turn each on or off (the same two settings as in the front office). <b>Calling plays:</b> each down you get three plays that fit your coach's scheme, with the routes drawn on the field. Tap Change play to see the next one, then tap the field to snap. <b>Passing:</b> after the snap, touch anywhere and pull back to the left like a slingshot, then let go. The ball flies the opposite way; pull farther to throw farther, pull up or down to aim across the field. <b>Running:</b> your runner always runs straight ahead at his own speed (faster players run faster). Slide your finger up or down to move him across the field, tap to juke, swipe right to dive forward and go down, swipe left to slide feet first. On a pass play, <b>QB run</b> takes off with your quarterback. Every player plays to his position ratings: a quarterback's arm strength sets how far and fast he throws and his accuracy how close it lands, receivers' speed and route running get them open and their hands catch it, backs' elusiveness makes jukes work, linemen's blocking and pass rush decide the line, and tacklers bring runners down. <b>Kicks:</b> you return kickoffs and punts (fair catch or take a knee while the ball is in the air); for field goals and extra points, hold your finger down to fill the power bar, slide up or down to aim, and let go to kick. Red on the bar is too short to reach the posts; your kicker's leg sets his range and his accuracy how straight it flies.</p></div><div>
+    <p class="note"><b>The clock:</b> four quarters on a game clock. It runs during plays and keeps running while you pick the next play (up to 15 seconds), unless the last play stopped it (incomplete, out of bounds, a score, a turnover). Tap <b>Stop clock</b> to use one of your 3 timeouts each half. Their drives use clock too, and they get the ball to start the second half. The game is played in the same weather your league gives it: bad weather affects footing, catching, fumbles, throws and kicks for both teams. The <b>Music</b> and <b>Effects</b> buttons at the top right turn each on or off (the same two settings as in the front office). <b>Calling plays:</b> each down you get three plays that fit your coach's scheme, with the routes drawn on the field. Tap Change play to see the next one, then tap the field to snap. <b>Passing:</b> after the snap, touch anywhere and pull back to the left like a slingshot, then let go. The ball flies the opposite way; pull farther to throw farther, pull up or down to aim across the field. <b>Running:</b> your runner always runs straight ahead at his own speed (faster players run faster). Slide your finger up or down to move him across the field, tap to juke, swipe right to dive forward and go down, swipe left to slide feet first. On a pass play, <b>QB run</b> takes off with your quarterback. Every player plays to his position ratings: a quarterback's arm strength sets how far and fast he throws and his accuracy how close it lands, receivers' speed and route running get them open and their hands catch it, backs' elusiveness makes jukes work, linemen's blocking and pass rush decide the line, and tacklers bring runners down. <b>Kicks:</b> you return kickoffs and punts (fair catch or take a knee while the ball is in the air); for field goals and extra points, hold your finger down to fill the power bar, slide up or down to aim, and let go to kick. Red on the bar is too short to reach the posts; your kicker's leg sets his range and his accuracy how straight it flies.</p></div><div>
     <label class="f">Your team</label><select id="selA">${opts(myId)}</select>
     <label class="f">Opponent</label><select id="selB">${opts(opId)}</select>
     <label class="f">Length</label><select id="selN"><option value="3">Short (3-minute quarters)</option><option value="5" selected>Standard (5-minute quarters)</option><option value="8">Long (8-minute quarters)</option></select>
@@ -1817,7 +1841,7 @@ function setup() {
   setup();
 })();
 // test hooks
-window.__drive = { get P() { return P; }, endPlay: r => endPlay(r), setWx: k => { WX = { k, t: 30 }; const w = WX; setWeather.call(null); WX = w; WXE = k === "snow" ? { spd: 0.94, drop: 0.06, fum: 0.012, acc: 1.2 } : { spd: 0.97, drop: 0.05, fum: 0.01, acc: 1.12 }; WXP = []; for (let i = 0; i < 150; i++) WXP.push({ x: Math.random() * PW, y: Math.random() * PH, v: 0.6 + Math.random() * 0.8 }); }, get opp() { return OPP; }, skipOpp: () => oppSkip(), get L() { return L; }, call: () => callPlay(), preview: (id, s) => { GS.opts = [{ p: PLAYS.find(x => x.id === id), s }]; GS.oi = 0; previewOpt(); }, td: () => startTD(P.qb), ret: k => startReturn(k), spr: (u, pose, f) => spriteFor(u, KH, pose, f).c.toDataURL(),  cam(y, x) { window.__camLock = [y, x]; }, get GS() { return GS; }, throwBall: (x, y) => throwBall(x, y), juke, scramble,
+window.__drive = { get P() { return P; }, endPlay: r => endPlay(r), setWx: k => setWeather({ k, t: 30, surf: 'grass', roof: 'out' }), get wx() { return WX; }, get opp() { return OPP; }, skipOpp: () => oppSkip(), get L() { return L; }, call: () => callPlay(), preview: (id, s) => { GS.opts = [{ p: PLAYS.find(x => x.id === id), s }]; GS.oi = 0; previewOpt(); }, td: () => startTD(P.qb), ret: k => startReturn(k), spr: (u, pose, f) => spriteFor(u, KH, pose, f).c.toDataURL(),  cam(y, x) { window.__camLock = [y, x]; }, get GS() { return GS; }, throwBall: (x, y) => throwBall(x, y), juke, scramble,
   // testing: run one play instantly with a scripted player; returns the result
   testReturn(kind, ai) {
     const keep = window.setTimeout; window.setTimeout = () => 0;

@@ -235,11 +235,12 @@ const HELP = [
 <li>Before the 1994 cap, bonuses don't matter for the cap, only your owner's budget.</li>
 <li>Contracts signed before this update stay flat until they're re-signed.</li></ul>` },
 { id: 'weather', title: 'Stadiums and weather', body: `
-<p>Every team plays in its real stadium for the era: Lambeau Field, the Astrodome, the Metrodome, Candlestick Park and so on, with its roof (open air, dome or retractable) and its city's climate.</p>
-<ul><li>The next game card shows the stadium and the forecast; what you see is what you get.</li>
-<li>Late-season games in cold cities get colder. Snow, wind and rain cut scoring and push teams to run more; snow and wind hurt most. Domes play a little faster.</li>
-<li>Warm-weather and dome teams struggle a bit more in freezing games.</li>
-<li>Retractable roofs close in bad weather. The Super Bowl is played in good conditions.</li>
+<p>Every team plays in its real stadium for the era: Lambeau Field, the Astrodome, the Metrodome, Candlestick Park and so on, on that season's grass or turf, with its roof (open air, dome or retractable) and its city's climate.</p>
+<ul><li>Games can be clear, cold, windy, rainy, snowy, sleeting or icy, depending on the city and the time of year. Fixed domes never have weather, and retractable roofs close in bad weather.</li>
+<li>The next game card shows the stadium, weather, temperature, surface and roof; what you see is what you get, simulated or played.</li>
+<li>The effect is slight and the same for both teams: a bit less scoring, less passing, fewer catches and less certain field goals. Fumbles are clearly more common in rain, snow, sleet and ice. The better team should still usually win.</li>
+<li>In Play the Game, wet and icy fields make cuts slower, the ball is harder to throw, catch and hold, and kicks don't carry as far or as straight (wind is worst for kicks).</li>
+<li>The Super Bowl is played in good conditions.</li>
 <li>The weather shows in box scores and on the Games tab in a player career.</li></ul>` },
 { id: 'stats', title: 'Stats tab', tab: 'stats', body: `
 <ul>

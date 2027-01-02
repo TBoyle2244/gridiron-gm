@@ -549,7 +549,7 @@ function mkTeam(id, a) {
 
 function newLeague(imports, userPfr, opts) {
   const L = { v: 1, year: 1970, phase: 'preseason', week: 0, teams: [], players: {}, nextId: 1,
-    schedule: [], playoffs: null, draft: null, news: [], champs: [], user: 0 };
+    schedule: [], playoffs: null, draft: null, news: [], champs: [], user: 0, wxSeed: R.int(1, 1e9) };
   TEAMS_1970.forEach((a, i) => L.teams.push(mkTeam(i, a)));
   const u = L.teams.find(t => t.pfr === userPfr); L.user = u ? u.id : 0;
   const gen = [];
@@ -1976,9 +1976,9 @@ function ratings(L, tid, coach) {
 
 function teamOverall(L, tid) { const r = ratings(L, tid); return Math.round((r.off + r.def) / 2); }
 
-function genScore(exp, mult) {
+function genScore(exp, mult, kick) {
   const e = Math.max(2, exp * (1 + R.norm() * 0.28 * mult));
-  const td = R.poisson(e * 0.70 / 7), fg = R.poisson(e * 0.30 / 3);
+  const td = R.poisson(e * 0.70 / 7), fg = R.poisson(e * 0.30 / 3 * kick);
   let pts = 0; for (let i = 0; i < td; i++) pts += Math.random() < 0.96 ? 7 : 6;
   pts += fg * 3; if (Math.random() < 0.03) pts += 2;
   return { pts, td, fg };
@@ -2190,7 +2190,7 @@ function variance(oCoach, dCoach) {
   return 1 + (oCoach.aggr - 50) / 200 + (dCoach.def === 'blitz' ? 0.15 : 0) - (dCoach.def === 'soft' ? 0.1 : 0) + ((so && so.var) || 0) + ((sd && sd.var) || 0);
 }
 
-let GAMEBUF = null, NOHIST = false, WXP = 1;
+let GAMEBUF = null, NOHIST = false, WXP = { pass: 1, catch: 1, fum: 1 };
 function stat(p, y, k, v) {
   if (!p) return;
   if (GAMEBUF) { const b = GAMEBUF[p.id] || (GAMEBUF[p.id] = { tm: p.team }); b[k] = (b[k] || 0) + v; }
@@ -2218,7 +2218,7 @@ function creditStats(L, tid, sc, rat, oppRat, coach, oppCoach) {
   // Yardage and the pass/run mix follow the real league averages for this season.
   const avgTD = E.pts * 0.7 / 7;
   const total = clamp(Math.round(E.tot + (rat.off - oppRat.def) * 4 + (sc.td - avgTD) * 18 + R.norm() * 55), 80, 650);
-  const pshare = clamp((E.pshare * (1 + (pw - 1) * 0.7) + (so.ps || 0) + R.norm() * 0.06) * WXP, 0.2, 0.88);
+  const pshare = clamp((E.pshare * (1 + (pw - 1) * 0.7) + (so.ps || 0) + R.norm() * 0.06) * WXP.pass, 0.2, 0.88);
   const py = Math.round(total * pshare), ry = total - py;
   const tdPass = clamp(E.tdPass * pshare / E.pshare, 0.1, 0.92);
   let ptd = 0; for (let i = 0; i < sc.td; i++) if (Math.random() < tdPass) ptd++;
@@ -2226,7 +2226,7 @@ function creditStats(L, tid, sc, rat, oppRat, coach, oppCoach) {
   const qb = d.QB[0]; let ints = 0;
   if (qb) {
     const att = Math.max(8, Math.round(py / E.ypa + R.int(-3, 4)));
-    const cmp = Math.round(att * clamp(E.cmpPct + (qb.ovr - 60) * 0.004 + attrDelta(qb, 'acc') * 0.003 + R.norm() * 0.05, 0.3, 0.8));
+    const cmp = Math.round(att * clamp(E.cmpPct + (qb.ovr - 60) * 0.004 + attrDelta(qb, 'acc') * 0.003 + R.norm() * 0.05, 0.3, 0.8) * WXP.catch);
     stat(qb, y, 'att', att); stat(qb, y, 'cmp', cmp); stat(qb, y, 'py', py); stat(qb, y, 'ptd', ptd);
     ints = R.poisson(clamp(E.int * (1 - (qb.ovr - 60) * 0.017) * (1 - attrDelta(qb, 'pkt') * 0.012) * (so.intMul || 1) * (sd.intMul || 1), 0.2, 2.6));
     stat(qb, y, 'int', ints);
@@ -2249,8 +2249,10 @@ function creditStats(L, tid, sc, rat, oppRat, coach, oppCoach) {
   for (const [p, w] of rush) { const yds = Math.round(ry * w * (0.8 + Math.random() * 0.4)), ypr = E.ypr * clamp(1 + (attrDelta(p, 'elu') + attrDelta(p, 'spd') * 0.5) * 0.012, 0.8, 1.2); stat(p, y, 'ry', yds); stat(p, y, 'ra', Math.max(1, Math.round(yds / ypr))); }
   for (let i = 0; i < rtd; i++) stat(pickWeighted(rush), y, 'rtd', 1);
   stat(d.K[0], y, 'fgm', sc.fg);
-  if (!NOHIST) { const T = tstat(L, tid); T.g++; T.yds += total; T.py += py; T.ry += ry; T.td += sc.td; T.fg += sc.fg; T.giv += ints; }
-  return { total, py, ry, ints };
+  // lost fumbles a game: roughly 1.2 in the 1970s, easing to 0.5 today
+  const fum = R.poisson(clamp(1.2 - (y - 1970) * 0.014, 0.5, 1.2) * WXP.fum);
+  if (!NOHIST) { const T = tstat(L, tid); T.g++; T.yds += total; T.py += py; T.ry += ry; T.td += sc.td; T.fg += sc.fg; T.giv += ints + fum; }
+  return { total, py, ry, ints, fum };
 }
 
 function creditDefense(L, tid, rat, oppRat, ints, coach, oppCoach) {
@@ -2333,9 +2335,10 @@ function playGame(L, g, opts) {
   if (D.counter && g.a === L.user) Hc = counterPlan(Hc, Ac, L);
   const hr = ratings(L, g.h, Hc), ar = ratings(L, g.a, Ac);
   const edge = side => (side === L.user ? D.edge : 0) + staffBonus(L, side).gd;
-  const wx = forecast(L, g, null, opts), wH = wxEffect(L, wx, g.h), wA = wxEffect(L, wx, g.a);
-  const hs = genScore(expected(L, hr, ar, Hc, Ac, true, opts.neutral) + edge(g.h) + wH.pts, variance(Hc, Ac));
-  const as = genScore(expected(L, ar, hr, Ac, Hc, false, opts.neutral) + edge(g.a) + wA.pts, variance(Ac, Hc));
+  g.wx = forecast(L, g, opts);
+  const wf = wxEffect(g.wx);
+  const hs = genScore(expected(L, hr, ar, Hc, Ac, true, opts.neutral) + edge(g.h) + wf.pts, variance(Hc, Ac), wf.kick);
+  const as = genScore(expected(L, ar, hr, Ac, Hc, false, opts.neutral) + edge(g.a) + wf.pts, variance(Ac, Hc), wf.kick);
   const H = L.teams[g.h], A = L.teams[g.a];
   let hp = hs.pts, ap = as.pts, ot = false;
   if (hp === ap) {
@@ -2347,9 +2350,9 @@ function playGame(L, g, opts) {
   g.hs = hp; g.as = ap; g.done = true; g.ot = ot;
   // Player and team stats. Playoff games fill the box score but not season totals.
   GAMEBUF = {}; NOHIST = !!opts.noStats;
-  WXP = wH.pass; const hS = creditStats(L, g.h, hs, hr, ar, Hc, Ac); WXP = wA.pass; const aS = creditStats(L, g.a, as, ar, hr, Ac, Hc); WXP = 1;
+  WXP = wf; const hS = creditStats(L, g.h, hs, hr, ar, Hc, Ac), aS = creditStats(L, g.a, as, ar, hr, Ac, Hc); WXP = wxEffect();
   const hSk = creditDefense(L, g.h, hr, ar, aS.ints, Hc, Ac), aSk = creditDefense(L, g.a, ar, hr, hS.ints, Ac, Hc);
-  if (!NOHIST) { tstat(L, g.h).ydsA += aS.total; tstat(L, g.a).ydsA += hS.total; }
+  if (!NOHIST) { const H = tstat(L, g.h), A = tstat(L, g.a); H.ydsA += aS.total; A.ydsA += hS.total; H.take += aS.fum; A.take += hS.fum; }
   g.box = makeBox(L, g, hs, as, hp, ap, hS, aS, hSk, aSk, GAMEBUF);
   GAMEBUF = null; NOHIST = false;
   if (!opts.playoff) {
@@ -2384,7 +2387,7 @@ function makeBox(L, g, hs, as, hp, ap, hS, aS, hSk, aSk, buf) {
     const keep = b.att || b.ra || b.rec || b.sk || b.dint || b.fgm;
     if (keep) lines.push(Object.assign({ id: +id, n: p.name, pos: p.pos, grp: p.grp }, b));
   }
-  return { q: [qh, qa], st: [{ yds: hS.total, py: hS.py, ry: hS.ry, to: hS.ints, sk: hSk }, { yds: aS.total, py: aS.py, ry: aS.ry, to: aS.ints, sk: aSk }], lines };
+  return { q: [qh, qa], st: [{ yds: hS.total, py: hS.py, ry: hS.ry, to: hS.ints, fum: hS.fum, sk: hSk }, { yds: aS.total, py: aS.py, ry: aS.ry, to: aS.ints, fum: aS.fum, sk: aSk }], lines };
 }
 function boxStar(box, tid) {
   let best = null, bs = -1;
@@ -2656,7 +2659,7 @@ function playoffPairs(L) {
   return out;
 }
 function nextGame(L) {
-  if (L.phase === 'regular') { const g = L.schedule[L.week] && L.schedule[L.week].find(x => x.h === L.user || x.a === L.user); return g ? { h: g.h, a: g.a } : null; }
+  if (L.phase === 'regular') { const g = L.schedule[L.week] && L.schedule[L.week].find(x => x.h === L.user || x.a === L.user); return g ? { h: g.h, a: g.a, wx: g.wx } : null; }
   if (L.phase === 'playoffs') { const pr = playoffPairs(L).find(x => x.includes(L.user)); return pr ? { h: pr[0], a: pr[1], neutral: roundName(L) === 'Super Bowl' } : null; }
   return null;
 }
@@ -3949,42 +3952,48 @@ function stadium(L, tid, y) {
   // a franchise that moved keeps the right stadium for the city it plays in now
   return { name: s[1], roof: s[2], clim: s[3] };
 }
-const CLIM = { cold: [66, 3.2], cool: [72, 2.6], mild: [72, 1.8], warm: [86, 1.6], hot: [88, 1.1], rain: [66, 1.6], wind: [66, 1.0] };
-const WX_NAME = { dome: 'Indoors', clear: 'Clear', rain: 'Rain', snow: 'Snow', wind: 'Windy', cold: 'Frigid' };
-// Weather for a game, set once (the forecast you see before kickoff is what you get).
-function forecast(L, g, week, opts) {
-  if (g.wx) return g.wx;
-  opts = opts || {};
-  if (opts.neutral) { g.wx = Math.random() < 0.5 ? { k: 'dome' } : { k: 'clear', t: R.int(62, 80) }; return g.wx; }
-  const S = stadium(L, g.h);
-  if (!S || S.roof === 'dome') { g.wx = { k: 'dome' }; return g.wx; }
-  const w = week == null ? (L.phase === 'playoffs' ? rules(L.year).games + 2 : L.week) : week;
-  const [base, drop] = CLIM[S.clim] || CLIM.cool;
-  const t = Math.round(base - drop * w + R.norm() * 7);
-  if (S.roof === 'retr' && (t < 50 || t > 90 || Math.random() < 0.4)) { g.wx = { k: 'dome' }; return g.wx; }
-  const wet = S.clim === 'rain' ? 0.32 : S.clim === 'hot' || S.clim === 'warm' ? 0.12 : 0.16;
-  let k = 'clear';
-  if (Math.random() < wet) k = t <= 33 ? 'snow' : 'rain';
-  else if (Math.random() < (S.clim === 'wind' ? 0.3 : S.clim === 'cold' ? 0.15 : 0.08)) k = 'wind';
-  else if (t <= 20) k = 'cold';
-  g.wx = { k, t };
-  return g.wx;
+const WX_NAME = { dome: 'Indoors', clear: 'Clear', cold: 'Cold', wind: 'Windy', rain: 'Rain', snow: 'Snow', sleet: 'Sleet', ice: 'Icy' };
+// What weather does, kept slight. pts: points per team. pass, catch, kick and fum multiply pass share, completions, field goals and lost fumbles.
+const WX_FX = {
+  dome: { pts: 0.2 },
+  cold: { pts: -0.5, pass: 0.98, kick: 0.97, fum: 1.15 },
+  wind: { pts: -0.2, pass: 0.94, catch: 0.96, kick: 0.85 },
+  rain: { pts: -0.5, pass: 0.96, catch: 0.96, kick: 0.95, fum: 1.7 },
+  snow: { pts: -0.9, pass: 0.93, catch: 0.93, kick: 0.88, fum: 1.8 },
+  sleet: { pts: -0.8, pass: 0.94, catch: 0.93, kick: 0.89, fum: 1.8 },
+  ice: { pts: -1, pass: 0.93, catch: 0.92, kick: 0.88, fum: 1.9 }
+};
+const wxEffect = wx => Object.assign({ pts: 0, pass: 1, catch: 1, kick: 1, fum: 1 }, wx && WX_FX[wx.k]);
+// A game's weather: { k (a WX_NAME key, 'dome' = indoors), t (°F), surf: 'grass'|'turf', roof: 'out'|'dome'|'retr' }.
+// Seeded from the matchup and date, so every screen and Play the Game get the same answer before it is ever saved.
+function forecast(L, g, opts) {
+  // saves from before surface and roof: a played game keeps its record as it was
+  if (g.wx && (g.done || g.wx.surf)) return g.wx;
+  const week = L.phase === 'playoffs' ? rules(L.year).games + L.playoffs.rounds.length + 1 : L.phase === 'regular' ? L.week + 1 : 1;
+  const rnd = seeded({ name: [L.wxSeed || 0, L.year, week, g.h, g.a].join() });
+  if (g.neutral || (opts && opts.neutral)) return rnd() < 0.5 ? { k: 'dome', t: 70, surf: 'turf', roof: 'dome' } : { k: 'clear', t: 62 + Math.floor(rnd() * 19), surf: 'grass', roof: 'out' };
+  const v = venue(L, g.h), field = { surf: v.surface, roof: v.roof }, indoors = Object.assign({ k: 'dome', t: 70 }, field);
+  if (v.roof === 'dome') return indoors;
+  if (g.wx) return Object.assign(field, g.wx);
+  const c = climate(v.metro, weekMonth(L.year, week));
+  let t = Math.round(c.hi - (c.hi - c.lo) * 0.3 + seededNorm(rnd) * 6);
+  const mph = c.wind * Math.sqrt(-Math.log(1 - rnd()) * 4 / Math.PI);
+  // halved: the chances are per day and a game only lasts a few hours of it
+  let r = rnd(), k = ['snow', 'sleet', 'ice', 'rain'].find(x => (r -= c[x] / 2) < 0);
+  if (!k) k = mph >= 16 ? 'wind' : t <= 25 ? 'cold' : 'clear';
+  else if (k === 'rain') t = Math.max(t, 34);
+  else t = Math.min(t, k === 'ice' ? 32 : 34);
+  if (v.roof === 'retr' && (k !== 'clear' || t < 50 || t > 90)) return indoors;
+  return Object.assign({ k, t }, field);
 }
-// What the weather does: fewer points and fewer passes in snow, wind and rain; warm-weather teams struggle in the cold.
-function wxEffect(L, wx, tid) {
-  const e = { pts: 0.15, pass: 1 };
-  if (!wx || wx.k === 'dome') { e.pts = 0.45; return e; }
-  if (wx.k === 'snow') { e.pts = -2.7; e.pass = 0.84; }
-  else if (wx.k === 'wind') { e.pts = -1.9; e.pass = 0.87; }
-  else if (wx.k === 'rain') { e.pts = -1.1; e.pass = 0.92; }
-  else if (wx.k === 'cold') { e.pts = -0.7; e.pass = 0.95; }
-  if (wx.t != null && wx.t <= 32 && tid != null) { const S = stadium(L, tid); if (S && (S.roof !== 'out' || S.clim === 'warm' || S.clim === 'hot')) e.pts -= 1.2; }
-  return e;
+function wxText(wx) {
+  if (!wx) return '';
+  const roof = wx.k === 'dome' ? (wx.roof === 'retr' ? 'Roof closed' : 'Dome') : wx.roof === 'retr' ? 'Roof open' : 'Open air';
+  return WX_NAME[wx.k] + (wx.t != null ? `, ${wx.t}°F` : '') + (wx.surf ? ` · ${wx.surf === 'turf' ? 'Turf' : 'Grass'} · ${roof}` : '');
 }
-function wxText(wx) { if (!wx) return ''; return wx.k === 'dome' ? 'Indoors' : `${WX_NAME[wx.k]}${wx.t != null ? ', ' + wx.t + '°F' : ''}`; }
 
 /* ---------- stadium, field and weather history ---------- */
-// Not used by play or screens yet; STADIUMS above still drives both.
+// venue() and climate() drive the weather above. STADIUMS and stadium() are no longer used by the game.
 //
 // venue(L, tid, year)  -> { name, city, metro, roof: 'out'|'dome'|'retr', surface: 'grass'|'turf', turf, since, also, generic }
 //   year defaults to L.year. `turf` is the kind where a source names it, else null. `since` is the first season at this home.
